@@ -7,17 +7,14 @@ import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
-
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
+import android.util.Base64;
 
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.URL;
 import java.net.URLConnection;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Lo que la app recuerda. Se queda en el móvil: ni copias de seguridad ni internet. */
 final class Datos {
@@ -58,61 +55,48 @@ final class Datos {
         p.edit().putString("principal", teleAntigua()).remove("mac").remove("ip").apply();
     }
 
-    /** Copia local de la lista compartida: sirve para los nombres y para el icono del panel. */
-    List<Netgear.Aparato> aparatos() {
-        List<Netgear.Aparato> salida = new ArrayList<>();
-        try {
-            JSONArray lista = new JSONArray(p.getString("aparatos", "[]"));
-            for (int i = 0; i < lista.length(); i++) {
-                JSONObject o = lista.getJSONObject(i);
-                Netgear.Aparato a = new Netgear.Aparato();
-                a.mac = o.getString("mac");
-                a.nombre = o.getString("nombre");
-                a.ip = o.optString("ip");
-                a.cortado = o.optBoolean("cortado");
-                salida.add(a);
-            }
-        } catch (JSONException e) {
-            salida.clear();
+    /** Copia de lo que se leyó la última vez: sirve para enseñar algo al momento y para saber las horas. */
+    Casa casa() {
+        Casa c = Casa.deBytes(Base64.decode(p.getString("casa", ""), Base64.NO_WRAP));
+        if (c == null) {
+            return new Casa();
         }
-        return salida;
+        Set<String> cortados = p.getStringSet("cortados", new HashSet<String>());
+        for (Netgear.Aparato a : c.aparatos) {
+            a.cortado = cortados.contains(a.mac);
+            a.ip = p.getString("ip-" + a.mac, "");
+        }
+        return c;
     }
 
-    void aparatos(List<Netgear.Aparato> aparatos) {
-        JSONArray lista = new JSONArray();
-        try {
-            for (Netgear.Aparato a : aparatos) {
-                lista.put(new JSONObject().put("mac", a.mac).put("nombre", a.nombre).put("ip", a.ip)
-                        .put("cortado", a.cortado));
+    void casa(Casa c) {
+        SharedPreferences.Editor e = p.edit();
+        Set<String> cortados = new HashSet<>();
+        for (Netgear.Aparato a : c.aparatos) {
+            if (a.cortado) {
+                cortados.add(a.mac);
             }
-        } catch (JSONException e) {
-            return;
-        }
-        p.edit().putString("aparatos", lista.toString()).apply();
-    }
-
-    static Netgear.Aparato buscar(List<Netgear.Aparato> lista, String mac) {
-        for (Netgear.Aparato a : lista) {
-            if (a.mac.equals(mac)) {
-                return a;
+            if (!a.ip.isEmpty()) {
+                e.putString("ip-" + a.mac, a.ip);
             }
         }
-        return null;
+        e.putString("casa", Base64.encodeToString(c.bytes(), Base64.NO_WRAP)).putStringSet("cortados", cortados)
+                .remove("aparatos").apply();
     }
 
-    /** El aparato de los atajos «Cortar tele» y «Devolver tele» y del panel rápido. */
+    /** Lo que cambian «Cortar tele», «Devolver tele» y el panel rápido. */
     String principal() {
-        List<Netgear.Aparato> lista = aparatos();
-        String mac = p.getString("principal", teleAntigua());
-        if (lista.isEmpty() || buscar(lista, mac) != null) {
-            return mac;
+        Casa c = casa();
+        String clave = p.getString("principal", teleAntigua());
+        if (c.nombre(clave) != null || c.aparatos.isEmpty()) {
+            return clave;
         }
-        for (Netgear.Aparato a : lista) {
-            if (a.nombre.toLowerCase(java.util.Locale.ROOT).contains("tele")) {
+        for (Netgear.Aparato a : c.aparatos) {
+            if (a.icono == 1) {
                 return a.mac;
             }
         }
-        return lista.get(0).mac;
+        return c.aparatos.get(0).mac;
     }
 
     /** Lo que queda de espera por fallar con la huella, en milisegundos. */

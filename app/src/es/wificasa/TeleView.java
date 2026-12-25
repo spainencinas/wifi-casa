@@ -3,16 +3,15 @@ package es.wificasa;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
 import android.view.View;
 
-/** La tele de la pantalla principal: encendida con su wifi, o a oscuras y con luna. */
+/** La señal de wifi de la pantalla principal; tachada cuando está todo cortado. */
 final class TeleView extends View {
     static final int DIA = 0xFFFFF6E6;
     static final int NOCHE = 0xFF1D2438;
     static final int LUZ = 0xFFFFC24B;
-    private static final int APAGADA = 0xFF2C3654;
+    private static final int APAGADA = 0xFF6C789C;
 
     private final Paint relleno = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint trazo = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -26,7 +25,7 @@ final class TeleView extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    /** 0 = con wifi, 1 = cortada. */
+    /** 0 = con wifi, 1 = cortado. */
     void noche(float n) {
         noche = n;
         invalidate();
@@ -34,46 +33,26 @@ final class TeleView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        float u = Math.min(getWidth() / 60f, getHeight() / 56f);
-        c.translate(getWidth() / 2f, getHeight() / 2f - 2 * u);
+        float u = Math.min(getWidth() / 66f, getHeight() / 58f);
+        c.translate(getWidth() / 2f, getHeight() / 2f + 19 * u);
         c.scale(u, u);
-        int marco = mezcla(NOCHE, DIA, noche);
-
-        trazo.setColor(marco);
-        trazo.setStrokeWidth(3);
-        c.drawLine(-11, 19, -15, 25, trazo);
-        c.drawLine(11, 19, 15, 25, trazo);
-
-        relleno.setColor(marco);
-        r.set(-27, -20, 27, 20);
-        c.drawRoundRect(r, 5, 5, relleno);
-        relleno.setColor(mezcla(LUZ, APAGADA, noche));
-        r.set(-23.5f, -16.5f, 23.5f, 16.5f);
-        c.drawRoundRect(r, 2, 2, relleno);
-
-        int visible = Math.round(255 * Math.max(0, 1 - 2 * noche));
-        if (visible > 0) {
-            trazo.setColor(NOCHE);
-            trazo.setAlpha(visible);
-            trazo.setStrokeWidth(3);
-            for (int radio = 9; radio <= 17; radio += 8) {
-                r.set(-radio, 8 - radio, radio, 8 + radio);
-                c.drawArc(r, 225, 90, false, trazo);
-            }
-            relleno.setColor(NOCHE);
-            relleno.setAlpha(visible);
-            c.drawCircle(0, 7, 2.6f, relleno);
+        int senal = mezcla(NOCHE, APAGADA, noche);
+        trazo.setColor(senal);
+        trazo.setStrokeWidth(6.5f);
+        for (int radio = 14; radio <= 40; radio += 13) {
+            r.set(-radio, -radio, radio, radio);
+            c.drawArc(r, 225, 90, false, trazo);
         }
-        int luna = Math.round(255 * Math.max(0, 2 * noche - 1));
-        if (luna > 0) {
-            Path disco = new Path();
-            disco.addCircle(0, 0, 9.5f, Path.Direction.CW);
-            Path sombra = new Path();
-            sombra.addCircle(5, -4, 8.5f, Path.Direction.CW);
-            disco.op(sombra, Path.Op.DIFFERENCE);
-            relleno.setColor(LUZ);
-            relleno.setAlpha(luna);
-            c.drawPath(disco, relleno);
+        relleno.setColor(senal);
+        c.drawCircle(0, 0, 5, relleno);
+        if (noche > 0) { // La raya se va dibujando de arriba abajo.
+            float fin = -40 + 44 * noche;
+            trazo.setColor(NOCHE);
+            trazo.setStrokeWidth(13);
+            c.drawLine(-22, -40, -22 + (fin + 40), fin, trazo);
+            trazo.setColor(LUZ);
+            trazo.setStrokeWidth(5.5f);
+            c.drawLine(-22, -40, -22 + (fin + 40), fin, trazo);
         }
     }
 

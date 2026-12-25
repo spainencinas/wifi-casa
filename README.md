@@ -9,12 +9,16 @@ App de Android para la familia que corta y devuelve el wifi de la tele, la conso
 1. Conecta el móvil al wifi de casa.
 2. Abre el enlace de arriba, descarga el archivo y ábrelo. Android pedirá permiso para instalar apps desde el navegador.
 3. Abre **Wifi casa** y pulsa **Empezar**. La app busca sola el Netgear; solo hay que poner su contraseña de administrador.
-4. Los aparatos que ya haya añadido otro móvil aparecen solos. Para añadir más, **Añadir o quitar aparatos**.
+4. Los aparatos que ya haya añadido otro móvil aparecen solos. Para añadir más, **Añadir aparato o grupo**.
 5. **Poner botones en este móvil** crea accesos en la pantalla de inicio y en el panel rápido.
 
 ## Cómo funciona
 
-- **Aparatos compartidos:** la lista se guarda en el propio Netgear, en un grupo de MAC ACL libre que la app llama «App wifi casa». No la borres ni la asignes a una red.
+- **Aparatos compartidos:** la lista se guarda en el propio Netgear, en un grupo de MAC ACL libre que la app llama «App wifi casa 2». No la borres ni la asignes a una red. («App wifi casa», a secas, es de las versiones 3 y 4: se puede vaciar cuando todos los móviles tengan la 5.)
+- **Grupos:** por ejemplo, todas las consolas o todo lo de una persona. Se cortan y se devuelven de una vez.
+- **Cortes con hora:** 30 minutos, 1 hora, 2 horas, hasta mañana, hasta la hora que se diga o sin límite.
+- **Horarios:** se repiten los días elegidos. Si se devuelve el wifi a mitad, no se vuelve a cortar hasta el siguiente.
+- **Quién cumple las horas:** el Netgear no sabe de horas, así que lo hace un móvil con la app conectado al wifi de casa. Si no hay ninguno, se hará cuando vuelva el primero (como mucho, media hora después).
 - **Botones rápidos:** cambian el aparato sin abrir la app ni pedir la huella, y avisan al terminar.
 - **Huella:** la app la pide al entrar. Tras 5 fallos hay que esperar un minuto. Sin huella registrada, pide el PIN del móvil.
 - **Código de rescate:** si a un móvil se le bloquea la huella, puede entrar con el código que enseña el otro en **Ajustes**, que cambia cada 30 segundos. Funciona sin internet, siempre que los dos tengan guardada la misma contraseña del Netgear y la hora automática.
