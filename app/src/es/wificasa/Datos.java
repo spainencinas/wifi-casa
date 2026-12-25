@@ -8,10 +8,16 @@ import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.URL;
 import java.net.URLConnection;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Lo que la app recuerda. Se queda en el móvil: ni copias de seguridad ni internet. */
 final class Datos {
@@ -24,7 +30,7 @@ final class Datos {
     }
 
     boolean listo() {
-        return !host().isEmpty() && !clave().isEmpty() && !mac().isEmpty();
+        return !host().isEmpty() && !clave().isEmpty();
     }
 
     String host() {
@@ -35,30 +41,88 @@ final class Datos {
         return p.getString("clave", "");
     }
 
-    String mac() {
-        return p.getString("mac", "");
-    }
-
-    String ip() {
-        return p.getString("ip", "");
-    }
-
-    void guardar(String host, String clave, String huella, String mac, String ip) {
-        p.edit().putString("host", host).putString("clave", clave).putString("huella", huella)
-                .putString("mac", mac).putString("ip", ip).apply();
-    }
-
     String huella() {
         return p.getString("huella", "");
     }
 
-    /** Cómo estaba la tele la última vez que se miró. */
-    boolean cortada() {
-        return p.getBoolean("cortada", false);
+    void conexion(String host, String clave, String huella) {
+        p.edit().putString("host", host).putString("clave", clave).putString("huella", huella).apply();
     }
 
-    void cortada(boolean si) {
-        p.edit().putBoolean("cortada", si).apply();
+    /** La tele que guardaban las versiones 1 y 2, si aún no se ha pasado a la lista compartida. */
+    String teleAntigua() {
+        return p.getString("mac", "");
+    }
+
+    void teleAntiguaPasada() {
+        p.edit().putString("principal", teleAntigua()).remove("mac").remove("ip").apply();
+    }
+
+    /** Copia local de la lista compartida: sirve para los nombres y para el icono del panel. */
+    List<Netgear.Aparato> aparatos() {
+        List<Netgear.Aparato> salida = new ArrayList<>();
+        try {
+            JSONArray lista = new JSONArray(p.getString("aparatos", "[]"));
+            for (int i = 0; i < lista.length(); i++) {
+                JSONObject o = lista.getJSONObject(i);
+                Netgear.Aparato a = new Netgear.Aparato();
+                a.mac = o.getString("mac");
+                a.nombre = o.getString("nombre");
+                a.ip = o.optString("ip");
+                a.cortado = o.optBoolean("cortado");
+                salida.add(a);
+            }
+        } catch (JSONException e) {
+            salida.clear();
+        }
+        return salida;
+    }
+
+    void aparatos(List<Netgear.Aparato> aparatos) {
+        JSONArray lista = new JSONArray();
+        try {
+            for (Netgear.Aparato a : aparatos) {
+                lista.put(new JSONObject().put("mac", a.mac).put("nombre", a.nombre).put("ip", a.ip)
+                        .put("cortado", a.cortado));
+            }
+        } catch (JSONException e) {
+            return;
+        }
+        p.edit().putString("aparatos", lista.toString()).apply();
+    }
+
+    static Netgear.Aparato buscar(List<Netgear.Aparato> lista, String mac) {
+        for (Netgear.Aparato a : lista) {
+            if (a.mac.equals(mac)) {
+                return a;
+            }
+        }
+        return null;
+    }
+
+    /** El aparato de los atajos «Cortar tele» y «Devolver tele» y del panel rápido. */
+    String principal() {
+        List<Netgear.Aparato> lista = aparatos();
+        String mac = p.getString("principal", teleAntigua());
+        if (lista.isEmpty() || buscar(lista, mac) != null) {
+            return mac;
+        }
+        for (Netgear.Aparato a : lista) {
+            if (a.nombre.toLowerCase(java.util.Locale.ROOT).contains("tele")) {
+                return a.mac;
+            }
+        }
+        return lista.get(0).mac;
+    }
+
+    /** Lo que queda de espera por fallar con la huella, en milisegundos. */
+    long falta() {
+        long falta = p.getLong("espera", 0) - System.currentTimeMillis();
+        return falta > Candado.ESPERA ? 0 : Math.max(0, falta); // Más de la cuenta: han cambiado la hora.
+    }
+
+    void esperar() {
+        p.edit().putLong("espera", System.currentTimeMillis() + Candado.ESPERA).apply();
     }
 
     /** Dice si es la primera vez que se pregunta, para no pedir el permiso de avisos a cada rato. */
@@ -68,15 +132,12 @@ final class Datos {
         return primera;
     }
 
-    void ip(String ip) {
-        p.edit().putString("ip", ip).apply();
-    }
-
     Netgear netgear() throws Netgear.Fallo {
         return new Netgear(host(), clave(), huella(), wifi());
     }
 
     /** Red wifi del móvil, aunque también tenga datos encendidos. */
+    @SuppressWarnings("deprecation")
     static Network red(Context c) {
         ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
         for (Network n : cm.getAllNetworks()) {
@@ -106,19 +167,18 @@ final class Datos {
         };
     }
 
-    /** Principio de las direcciones de casa, por ejemplo "192.168.1.", o null. */
-    static String prefijo(Context c) {
+    /** Dirección de este móvil en casa, o vacía. */
+    static String propia(Context c) {
         Network n = red(c);
         LinkProperties lp = n == null ? null
                 : c.getSystemService(ConnectivityManager.class).getLinkProperties(n);
         if (lp != null) {
             for (LinkAddress a : lp.getLinkAddresses()) {
                 if (a.getAddress() instanceof Inet4Address) {
-                    String ip = a.getAddress().getHostAddress();
-                    return ip.substring(0, ip.lastIndexOf('.') + 1);
+                    return a.getAddress().getHostAddress();
                 }
             }
         }
-        return null;
+        return "";
     }
 }

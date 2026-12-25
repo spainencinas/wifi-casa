@@ -19,6 +19,7 @@ public final class TeleService extends Service {
     static final String CORTAR = "es.wificasa.CORTAR";
     static final String DEVOLVER = "es.wificasa.DEVOLVER";
     static final String CAMBIAR = "es.wificasa.CAMBIAR";
+    static final String MAC = "mac";
     private static final String CANAL_MARCHA = "marcha";
     private static final String CANAL_AVISOS = "avisos";
     private static final int EN_MARCHA = 1;
@@ -27,15 +28,16 @@ public final class TeleService extends Service {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile int ultima;
 
-    static void pedir(Context c, String orden) {
-        c.startForegroundService(new Intent(c, TeleService.class).setAction(orden));
+    /** @param mac el aparato, o null para el principal (la tele) */
+    static void pedir(Context c, String orden, String mac) {
+        c.startForegroundService(new Intent(c, TeleService.class).setAction(orden).putExtra(MAC, mac));
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
         NotificationManager m = getSystemService(NotificationManager.class);
-        m.createNotificationChannel(new NotificationChannel(CANAL_MARCHA, "Mientras cambia la tele",
+        m.createNotificationChannel(new NotificationChannel(CANAL_MARCHA, "Mientras trabaja",
                 NotificationManager.IMPORTANCE_LOW));
         m.createNotificationChannel(new NotificationChannel(CANAL_AVISOS, "Si algo no va bien",
                 NotificationManager.IMPORTANCE_HIGH));
@@ -45,7 +47,10 @@ public final class TeleService extends Service {
     public int onStartCommand(Intent i, int marcas, final int id) {
         final String orden = i == null ? null : i.getAction();
         final Boolean cortar = CORTAR.equals(orden) ? Boolean.TRUE : DEVOLVER.equals(orden) ? Boolean.FALSE : null;
-        String texto = cortar == null ? "Cambiando la tele…" : cortar ? "Cortando la tele…" : "Devolviendo la tele…";
+        final Datos d = new Datos(this);
+        String pedida = i == null ? null : i.getStringExtra(MAC);
+        final String mac = pedida == null ? d.principal() : pedida;
+        String texto = (cortar == null ? "Cambiando " : cortar ? "Cortando " : "Devolviendo ") + nombre(d, mac) + "…";
         startForeground(EN_MARCHA, nota(CANAL_MARCHA, texto, null).setOngoing(true).build());
         if (orden == null) {
             stopSelf(id);
@@ -57,33 +62,38 @@ public final class TeleService extends Service {
         Tele.COLA.execute(new Runnable() {
             @Override
             public void run() {
-                cumplir(cortar, id);
+                cumplir(d, mac, cortar, id);
             }
         });
         return START_NOT_STICKY;
     }
 
-    private void cumplir(Boolean cortar, final int id) {
-        final Datos d = new Datos(this);
-        boolean cortada = false;
+    private static String nombre(Datos d, String mac) {
+        Netgear.Aparato a = Datos.buscar(d.aparatos(), mac);
+        return a == null ? "Tele" : a.nombre;
+    }
+
+    private void cumplir(Datos d, String mac, Boolean cortar, final int id) {
+        Netgear.Aparato hecho = null;
         try {
-            cortada = Tele.cambiar(d, cortar);
-            decir(cortada ? "Tele cortada" : "Tele con wifi");
+            hecho = Datos.buscar(Tele.hacer(d, Tele.cambiar(mac, cortar)), mac);
+            decir(hecho.nombre + (hecho.cortado ? ": sin wifi" : ": con wifi"));
         } catch (Netgear.Fallo e) {
-            decir("No he podido cambiar la tele");
-            avisar("No he podido cambiar la tele", e.getMessage());
+            decir(nombre(d, mac) + ": no he podido");
+            avisar("No he podido cambiar " + nombre(d, mac), e.getMessage());
         }
         TileService.requestListeningState(this, new ComponentName(this, TeleTile.class));
-        if (!cortada) {
+        if (hecho == null || !hecho.cortado) {
             stopSelf(id);
             return;
         }
+        final Netgear.Aparato a = hecho;
         new Thread(new Runnable() {
             @Override
             public void run() {
                 Netgear.dormir(20000);
-                if (ultima == id && Tele.sigueConRed(TeleService.this, d)) {
-                    avisar("La tele está cortada, pero sigue con red", "Se ha ido a otro wifi. Mira si el router "
+                if (ultima == id && Tele.sigueConRed(TeleService.this, a.ip)) {
+                    avisar(a.nombre + ": cortado, pero sigue con red", "Se ha ido a otro wifi. Mira si el router "
                             + "de la compañía tiene encendida la luz WLAN y apágala.");
                 }
                 stopSelf(id);

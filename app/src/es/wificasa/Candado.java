@@ -15,6 +15,8 @@ import android.os.CancellationSignal;
 /** La app se abre con la huella y se vuelve a cerrar en cuanto se sale de ella. */
 public final class Candado extends Application implements Application.ActivityLifecycleCallbacks {
     static final int PIN = 7;
+    /** Tras 5 fallos con la huella, la app espera un minuto. */
+    static final long ESPERA = 60000;
 
     interface Respuesta {
         void abierto();
@@ -23,6 +25,7 @@ public final class Candado extends Application implements Application.ActivityLi
     }
 
     private static boolean abierto;
+    private static boolean pedirPin;
     private int visibles;
 
     static boolean abierto() {
@@ -36,9 +39,12 @@ public final class Candado extends Application implements Application.ActivityLi
     @SuppressWarnings("deprecation")
     static void pedir(final Activity a, final Respuesta r) {
         KeyguardManager km = a.getSystemService(KeyguardManager.class);
-        boolean huella = Build.VERSION.SDK_INT >= 28 && hayHuella(a);
+        final Datos datos = new Datos(a);
+        boolean huella = Build.VERSION.SDK_INT >= 28 && hayHuella(a) && !pedirPin;
+        pedirPin = false;
         if (!huella) {
-            // Sin huella registrada se pide el PIN del móvil. Sin PIN, no hay nada con lo que proteger.
+            // Sin huella registrada, o si Android la ha anulado por muchos fallos, se pide el PIN del móvil.
+            // Sin PIN, no hay nada con lo que proteger.
             Intent i = km.isDeviceSecure() ? km.createConfirmDeviceCredentialIntent("Wifi casa",
                     "Desbloquea para entrar") : null;
             if (i == null) {
@@ -70,6 +76,17 @@ public final class Candado extends Application implements Application.ActivityLi
 
                     @Override
                     public void onAuthenticationError(int codigo, CharSequence texto) {
+                        if (codigo == BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT) { // Android corta al quinto fallo.
+                            datos.esperar();
+                            r.cerrado("");
+                            return;
+                        }
+                        if (codigo == BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT) {
+                            pedirPin = true;
+                            r.cerrado("Android ha anulado la huella por demasiados fallos. Entra con el PIN del móvil "
+                                    + "y volverá a funcionar.");
+                            return;
+                        }
                         boolean cancelado = codigo == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED
                                 || codigo == BiometricPrompt.BIOMETRIC_ERROR_CANCELED;
                         r.cerrado(cancelado || texto == null ? "" : texto.toString());

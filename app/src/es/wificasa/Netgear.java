@@ -15,6 +15,7 @@ import java.security.MessageDigest;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -51,7 +52,8 @@ final class Netgear {
     }
 
     static final class Aparato {
-        String mac, ip, nombre;
+        String mac = "", ip = "", nombre = "";
+        boolean cortado;
     }
 
     /** Abre la conexión por la red que toque (en el móvil, siempre la wifi). */
@@ -67,6 +69,7 @@ final class Netgear {
     private String permiso;
     private String grupo;
     private String nombreGrupo;
+    private String grupoLista;
 
     /** @param huella la del certificado conocido, o vacía para aceptar el que tenga y recordarlo */
     Netgear(String host, String clave, String huella, Abridor abridor) {
@@ -171,18 +174,10 @@ final class Netgear {
     List<String> bloqueadas() throws Fallo {
         try {
             buscarGrupo();
-            JSONArray lista = tabla(grupo, "{\"macList\":\"\"}", 15000).optJSONArray("macList");
-            if (lista == null) {
-                throw new Fallo("No puedo leer la lista de bloqueados. No toco nada.");
-            }
-            List<String> macs = new ArrayList<>();
-            for (int i = 0; i < lista.length(); i++) {
-                macs.add(normal(lista.getString(i)));
-            }
-            return macs;
         } catch (JSONException e) {
             throw new Fallo("El Netgear ha contestado algo que no entiendo.");
         }
+        return macs(grupo);
     }
 
     List<Aparato> conectados() throws Fallo {
@@ -214,25 +209,147 @@ final class Netgear {
         if (lista.contains(mac) == bloquear) {
             return;
         }
-        JSONArray nueva = new JSONArray();
-        for (String m : lista) {
-            if (!m.equals(mac) && !m.equals(RELLENO)) {
-                nueva.put(m);
+        lista.remove(mac);
+        lista.remove(RELLENO);
+        lista.add(RELLENO);
+        if (bloquear) {
+            lista.add(mac);
+        }
+        guardar(grupo, nombreGrupo, lista);
+    }
+
+    // --- Aparatos compartidos ----------------------------------------------------------------
+    // La lista de aparatos vive en un grupo de MAC ACL libre, que ninguna red usa, para que todos los
+    // móviles vean la misma. Un grupo solo admite direcciones MAC, así que cada aparato se escribe
+    // troceado en MAC inventadas: 06-[puesto][trozo]-cuatro bytes. Trozos: 0 y 1, la MAC real y el
+    // largo del nombre; del 2 en adelante, el nombre. Aunque alguien activara el grupo, no bloquearía nada.
+
+    private static final String LISTA = "App wifi casa";
+    static final int MAX_APARATOS = 16;
+    private static final int MAX_NOMBRE = 32;
+
+    static List<String> escribir(List<Aparato> aparatos) {
+        List<String> macs = new ArrayList<>();
+        for (int puesto = 0; puesto < aparatos.size() && puesto < MAX_APARATOS; puesto++) {
+            Aparato a = aparatos.get(puesto);
+            String corto = a.nombre;
+            while (corto.getBytes(StandardCharsets.UTF_8).length > MAX_NOMBRE) {
+                corto = corto.substring(0, corto.offsetByCodePoints(corto.length(), -1));
+            }
+            byte[] nombre = corto.getBytes(StandardCharsets.UTF_8);
+            byte[] todo = new byte[8 + (nombre.length + 3) / 4 * 4];
+            for (int i = 0; i < 6; i++) {
+                todo[i] = (byte) Integer.parseInt(a.mac.substring(i * 3, i * 3 + 2), 16);
+            }
+            todo[6] = (byte) nombre.length;
+            System.arraycopy(nombre, 0, todo, 8, nombre.length);
+            for (int trozo = 0; trozo * 4 < todo.length; trozo++) {
+                int p = trozo * 4;
+                macs.add(String.format(Locale.ROOT, "06-%02X-%02X-%02X-%02X-%02X", puesto << 4 | trozo,
+                        todo[p], todo[p + 1], todo[p + 2], todo[p + 3]));
             }
         }
-        nueva.put(RELLENO);
-        if (bloquear) {
-            nueva.put(mac);
+        return macs;
+    }
+
+    static List<Aparato> leer(List<String> macs) {
+        byte[][] puestos = new byte[MAX_APARATOS][64];
+        int[] vistos = new int[MAX_APARATOS];
+        for (String m : macs) {
+            if (m.matches("06(-[0-9A-F]{2}){5}")) {
+                int donde = Integer.parseInt(m.substring(3, 5), 16);
+                for (int i = 0; i < 4; i++) {
+                    puestos[donde >> 4][(donde & 15) * 4 + i] = (byte) Integer.parseInt(m.substring(6 + i * 3, 8 + i * 3), 16);
+                }
+                vistos[donde >> 4] |= 1 << (donde & 15);
+            }
         }
+        List<Aparato> salida = new ArrayList<>();
+        for (int p = 0; p < MAX_APARATOS; p++) {
+            int largo = puestos[p][6];
+            int trozos = 2 + (largo + 3) / 4;
+            if ((vistos[p] & 3) != 3 || largo < 0 || largo > MAX_NOMBRE || vistos[p] != (1 << trozos) - 1) {
+                continue; // Vacío o a medias.
+            }
+            Aparato a = new Aparato();
+            byte[] b = puestos[p];
+            a.mac = String.format(Locale.ROOT, "%02X-%02X-%02X-%02X-%02X-%02X", b[0], b[1], b[2], b[3], b[4], b[5]);
+            a.nombre = new String(b, 8, largo, StandardCharsets.UTF_8);
+            salida.add(a);
+        }
+        return salida;
+    }
+
+    /** Los aparatos que han añadido todos los móviles. */
+    List<Aparato> compartidos() throws Fallo {
+        String g = buscarLista();
+        return g == null ? new ArrayList<Aparato>() : leer(macs(g));
+    }
+
+    void compartir(List<Aparato> aparatos) throws Fallo {
+        List<String> nuevas = escribir(aparatos);
+        if (nuevas.isEmpty()) {
+            nuevas.add(RELLENO);
+        }
+        String g = buscarLista();
+        for (int i = 7; i >= 0 && g == null; i--) {
+            String libre = "group" + i;
+            if (!libre.equals(grupo) && macs(libre).isEmpty()) {
+                g = libre;
+            }
+        }
+        if (g == null) {
+            throw new Fallo("No queda ningún grupo de MAC ACL vacío en el Netgear para guardar los aparatos.");
+        }
+        guardar(g, LISTA, nuevas);
+        grupoLista = g;
+    }
+
+    private String buscarLista() throws Fallo {
         try {
-            tabla(grupo, new JSONObject().put("name", nombreGrupo).put("accessControlPolicy", "deny")
-                    .put("macList", nueva).toString(), 60000);
+            buscarGrupo();
+            if (grupoLista == null) {
+                JSONObject pregunta = new JSONObject();
+                for (int i = 0; i < 8; i++) {
+                    pregunta.put("group" + i, new JSONObject().put("name", "").put("accessControlPolicy", ""));
+                }
+                JSONObject t = tablas(pregunta.toString(), 15000);
+                for (int i = 0; i < 8; i++) {
+                    JSONObject g = t.optJSONObject("group" + i);
+                    if (g != null && g.optString("name").equals(LISTA) && !("group" + i).equals(grupo)) {
+                        grupoLista = "group" + i;
+                    }
+                }
+            }
+            return grupoLista;
+        } catch (JSONException e) {
+            throw new Fallo("El Netgear ha contestado algo que no entiendo.");
+        }
+    }
+
+    private List<String> macs(String g) throws Fallo {
+        JSONArray lista = tabla(g, "{\"macList\":\"\"}", 15000).optJSONArray("macList");
+        if (lista == null) {
+            throw new Fallo("No puedo leer las listas del Netgear. No toco nada.");
+        }
+        List<String> macs = new ArrayList<>();
+        for (int i = 0; i < lista.length(); i++) {
+            macs.add(normal(lista.optString(i)));
+        }
+        return macs;
+    }
+
+    /** Guarda una lista y no vuelve hasta que el Netgear la devuelve igual. */
+    private void guardar(String g, String nombre, List<String> lista) throws Fallo {
+        try {
+            tabla(g, new JSONObject().put("name", nombre).put("accessControlPolicy", "deny")
+                    .put("macList", new JSONArray(lista)).toString(), 60000);
         } catch (Fallo | JSONException ignorado) {
             // Al guardar, el wifi puede parpadear y perderse la respuesta: manda lo que se lea después.
         }
         for (int i = 0; i < 10; i++) {
             try {
-                if (bloqueadas().contains(mac) == bloquear) {
+                if (new HashSet<>(macs(g)).equals(new HashSet<>(lista))) {
                     return;
                 }
             } catch (Fallo ignorado) {
@@ -259,9 +376,13 @@ final class Netgear {
     // --- Comunicación ----------------------------------------------------------------------
 
     private JSONObject tabla(String g, String contenido, int espera) throws Fallo {
-        JSONObject s = pedir("{\"accessControlSettings\":{\"wlanAccessControlLocalTable\":{\"" + g + "\":"
-                + contenido + "}}}", espera);
-        for (String clave : new String[]{"accessControlSettings", "wlanAccessControlLocalTable", g}) {
+        JSONObject s = tablas("{\"" + g + "\":" + contenido + "}", espera).optJSONObject(g);
+        return s == null ? new JSONObject() : s;
+    }
+
+    private JSONObject tablas(String contenido, int espera) throws Fallo {
+        JSONObject s = pedir("{\"accessControlSettings\":{\"wlanAccessControlLocalTable\":" + contenido + "}}", espera);
+        for (String clave : new String[]{"accessControlSettings", "wlanAccessControlLocalTable"}) {
             s = s.optJSONObject(clave);
             if (s == null) {
                 return new JSONObject();

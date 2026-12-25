@@ -10,7 +10,7 @@ import android.service.quicksettings.TileService;
 public final class TeleTile extends TileService {
     @Override
     public void onStartListening() {
-        pintar(new Datos(this).cortada() ? "Cortada" : "Con wifi");
+        pintar(null);
     }
 
     private void pintar(String texto) {
@@ -18,12 +18,17 @@ public final class TeleTile extends TileService {
         if (t == null) {
             return;
         }
-        t.setState(new Datos(this).cortada() ? Tile.STATE_INACTIVE : Tile.STATE_ACTIVE);
+        Datos d = new Datos(this);
+        Netgear.Aparato a = Datos.buscar(d.aparatos(), d.principal());
+        boolean cortado = a != null && a.cortado;
+        String nombre = a == null ? getString(R.string.tile) : a.nombre;
+        String abajo = texto != null ? texto : a == null ? "" : cortado ? "Sin wifi" : "Con wifi";
+        t.setState(cortado ? Tile.STATE_INACTIVE : Tile.STATE_ACTIVE);
         if (Build.VERSION.SDK_INT >= 29) {
-            t.setLabel(getString(R.string.tile));
-            t.setSubtitle(texto);
+            t.setLabel(nombre);
+            t.setSubtitle(abajo);
         } else {
-            t.setLabel("Tele: " + texto.toLowerCase(java.util.Locale.ROOT));
+            t.setLabel(abajo.isEmpty() ? nombre : nombre + ": " + abajo.toLowerCase(java.util.Locale.ROOT));
         }
         t.updateTile();
     }
@@ -49,7 +54,7 @@ public final class TeleTile extends TileService {
         }
         pintar("Cambiando…");
         try {
-            TeleService.pedir(this, TeleService.CAMBIAR);
+            TeleService.pedir(this, TeleService.CAMBIAR, null);
         } catch (IllegalStateException e) {
             // Algún móvil no deja empezar desde el panel: se pasa por la actividad invisible.
             abrir(new Intent(this, AtajoActivity.class).setAction(TeleService.CAMBIAR));

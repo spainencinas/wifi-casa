@@ -1,8 +1,6 @@
 package es.wificasa;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,10 +17,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -45,8 +40,8 @@ public final class AjustesActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
         final boolean guardada = datos.listo();
         texto(col, guardada ? "Ajustes" : "Conectar con el Netgear", 26, 0);
-        texto(col, guardada ? "Todo está guardado. Entra aquí solo para elegir otra tele o si cambias la contraseña "
-                + "del Netgear." : "Enciende la tele y déjala conectada al wifi antes de seguir.", 16, 8);
+        texto(col, guardada ? "Todo está guardado. Entra aquí solo si cambias la contraseña o el Netgear."
+                : "Solo se hace una vez en cada móvil. Los aparatos se comparten solos.", 16, 8);
 
         texto(col, "Dirección del Netgear", 14, 28);
         host = campo(col, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -71,7 +66,7 @@ public final class AjustesActivity extends Activity {
         col.addView(ver);
 
         conectar = new Button(this);
-        conectar.setText(guardada ? "Elegir la tele" : "Conectar");
+        conectar.setText(guardada ? "Guardar" : "Conectar");
         conectar.setAllCaps(false);
         conectar.setTextSize(18);
         conectar.setMinHeight(dp(60));
@@ -86,7 +81,7 @@ public final class AjustesActivity extends Activity {
         col.addView(conectar, p);
         aviso = texto(col, "", 16, 16);
         aviso.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        texto(col, "La contraseña se guarda solo en este móvil.", 14, 16);
+        texto(col, "La contraseña se guarda solo en este móvil.\nVersión " + version(), 14, 16);
 
         ScrollView s = new ScrollView(this);
         s.addView(col, new ViewGroup.LayoutParams(-1, -2));
@@ -134,15 +129,16 @@ public final class AjustesActivity extends Activity {
 
     private String encontrar() {
         final Netgear.Abridor abridor;
-        String prefijo = Datos.prefijo(this);
+        String propia = Datos.propia(this);
         try {
             abridor = datos.wifi();
         } catch (Netgear.Fallo e) {
             return null;
         }
-        if (prefijo == null) {
+        if (propia.isEmpty()) {
             return null;
         }
+        String prefijo = propia.substring(0, propia.lastIndexOf('.') + 1);
         ExecutorService muchos = Executors.newFixedThreadPool(40);
         try {
             List<Future<String>> pruebas = new ArrayList<>();
@@ -185,26 +181,12 @@ public final class AjustesActivity extends Activity {
             @Override
             public void run() {
                 String error = null;
-                final List<Netgear.Aparato> aparatos = new ArrayList<>();
                 Netgear n = null;
                 try {
                     n = new Netgear(h, k, conocida, datos.wifi());
                     n.entrar();
                     try {
-                        List<String> bloqueadas = n.bloqueadas();
-                        aparatos.addAll(n.conectados());
-                        for (Netgear.Aparato a : aparatos) {
-                            bloqueadas.remove(a.mac);
-                        }
-                        for (String mac : bloqueadas) {
-                            if (!mac.equals(Netgear.RELLENO)) {
-                                Netgear.Aparato a = new Netgear.Aparato();
-                                a.mac = mac;
-                                a.ip = mac.equals(datos.mac()) ? datos.ip() : "";
-                                a.nombre = "Bloqueado ahora";
-                                aparatos.add(a);
-                            }
-                        }
+                        n.bloqueadas(); // Comprueba que el bloqueo por MAC está preparado.
                     } finally {
                         n.salir();
                     }
@@ -222,10 +204,11 @@ public final class AjustesActivity extends Activity {
                             return;
                         }
                         conectar.setEnabled(true);
-                        aviso.setText(fallo != null ? fallo : aparatos.isEmpty()
-                                ? "No hay aparatos conectados al Netgear." : "");
-                        if (fallo == null && !aparatos.isEmpty()) {
-                            elegir(h, k, huella, aparatos);
+                        if (fallo != null) {
+                            aviso.setText(fallo);
+                        } else {
+                            datos.conexion(h, k, huella);
+                            finish();
                         }
                     }
                 });
@@ -233,33 +216,13 @@ public final class AjustesActivity extends Activity {
         }).start();
     }
 
-    private void elegir(final String h, final String k, final String huella, final List<Netgear.Aparato> aparatos) {
-        Collections.sort(aparatos, new Comparator<Netgear.Aparato>() {
-            @Override
-            public int compare(Netgear.Aparato a, Netgear.Aparato b) {
-                int d = orden(a) - orden(b);
-                return d != 0 ? d : a.nombre.compareToIgnoreCase(b.nombre);
-            }
-        });
-        String[] nombres = new String[aparatos.size()];
-        for (int i = 0; i < nombres.length; i++) {
-            Netgear.Aparato a = aparatos.get(i);
-            nombres[i] = (a.nombre.isEmpty() ? "Sin nombre" : a.nombre) + "\n" + a.mac;
+    @SuppressWarnings("deprecation")
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return "?";
         }
-        new AlertDialog.Builder(this).setTitle("¿Cuál es la tele?")
-                .setItems(nombres, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int i) {
-                        Netgear.Aparato a = aparatos.get(i);
-                        datos.guardar(h, k, huella, a.mac, a.ip);
-                        finish();
-                    }
-                }).setNegativeButton("Cancelar", null).show();
-    }
-
-    private int orden(Netgear.Aparato a) {
-        String n = a.nombre.toUpperCase(Locale.ROOT);
-        return a.mac.equals(datos.mac()) ? 0 : n.contains("TV") || n.contains("LG") ? 1 : 2;
     }
 
     private TextView texto(LinearLayout col, String t, int sp, int arriba) {

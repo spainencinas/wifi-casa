@@ -1,20 +1,24 @@
 # wifi-casa
 
-App de Android que corta y devuelve el wifi de la tele. Bloquea su dirección MAC en un punto de acceso Netgear WAX610, sin afectar a los demás aparatos.
+App de Android para la familia que corta y devuelve el wifi de la tele, la consola o cualquier otro aparato. Bloquea su dirección MAC en un punto de acceso Netgear WAX610, sin afectar a los demás.
 
 **Descargar:** https://github.com/spainencinas/wifi-casa/raw/main/wifi-casa.apk
 
 ## Instalar en un móvil
 
-1. Conecta el móvil al wifi de casa y enciende la tele.
-2. Abre el enlace de arriba en el móvil, descarga el archivo y ábrelo. Android pedirá permiso para instalar apps desde el navegador.
-3. Abre **Wifi casa** y pulsa **Empezar**. La app busca sola el Netgear.
-4. Pon la contraseña de administrador del Netgear y elige la tele en la lista.
-5. Pulsa **Añadir botones al móvil** para tener «Cortar tele» y «Devolver tele» en la pantalla de inicio o en el panel rápido.
+1. Conecta el móvil al wifi de casa.
+2. Abre el enlace de arriba, descarga el archivo y ábrelo. Android pedirá permiso para instalar apps desde el navegador.
+3. Abre **Wifi casa** y pulsa **Empezar**. La app busca sola el Netgear; solo hay que poner su contraseña de administrador.
+4. Los aparatos que ya haya añadido otro móvil aparecen solos. Para añadir más, **Añadir o quitar aparatos**.
+5. **Poner botones en este móvil** crea accesos en la pantalla de inicio y en el panel rápido.
 
-La app se abre con la huella (o con el PIN del móvil, si no hay huella). Los botones rápidos cambian la tele sin abrir la app ni pedir la huella, y avisan al terminar.
+## Cómo funciona
 
-Un vídeo ya cargado puede seguir unos minutos después de cortar. Solo funciona con el móvil en el wifi de casa. Cuando hay una versión nueva, la app avisa.
+- **Aparatos compartidos:** la lista se guarda en el propio Netgear, en un grupo de MAC ACL libre que la app llama «App wifi casa». No la borres ni la asignes a una red.
+- **Botones rápidos:** cambian el aparato sin abrir la app ni pedir la huella, y avisan al terminar.
+- **Huella:** la app la pide al entrar. Tras 5 fallos hay que esperar un minuto. Sin huella registrada, pide el PIN del móvil.
+- Un vídeo ya cargado puede seguir unos minutos después de cortar.
+- Solo funciona con el móvil en el wifi de casa. Cuando hay una versión nueva, la app avisa.
 
 ## Preparar el Netgear (una sola vez)
 
@@ -23,13 +27,13 @@ En su web, dentro de **Management**:
 1. **Security > MAC ACL**: elige un grupo libre con política **Deny** y añade la MAC inventada `02-00-00-00-00-01`, para que no quede vacío.
 2. **Wireless > Basic**: en cada red, abre **Advanced**, marca **MAC ACL** y elige ese grupo. No elijas uno de tipo *allow*: dejaría fuera a los demás aparatos.
 
-## Si la tele sigue con internet
+## Si un aparato cortado sigue con internet
 
 Mira si el router de la compañía emite otro wifi con el mismo nombre (luz WLAN encendida) y apágalo.
 
 ## Privacidad
 
-La contraseña, la MAC y las direcciones se guardan solo en cada móvil. No las subas aquí: el repositorio es público.
+La contraseña se guarda solo en cada móvil, y los aparatos, en el Netgear. No las subas aquí: el repositorio es público.
 
 ## Código
 

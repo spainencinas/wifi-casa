@@ -17,6 +17,8 @@ import android.graphics.drawable.Icon;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
 import android.net.Uri;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -25,6 +27,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -32,6 +36,10 @@ import android.widget.Toast;
 
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 
 public final class MainActivity extends Activity {
     private static final String REPO = "spainencinas/wifi-casa";
@@ -41,9 +49,10 @@ public final class MainActivity extends Activity {
     private Datos datos;
     private View raiz;
     private TeleView tele;
-    private TextView titulo, estado, detalle, boton, atajos, ajustes, novedad;
-    private boolean ocupado, preguntando, pedirSola;
-    private Boolean cortada;
+    private TextView titulo, estado, detalle, boton, gestionar, atajos, ajustes, novedad;
+    private LinearLayout botones;
+    private List<Netgear.Aparato> aparatos = new ArrayList<>();
+    private boolean ocupado, preguntando, pedirSola, vacia;
     private float noche;
     private volatile int turno;
 
@@ -53,7 +62,6 @@ public final class MainActivity extends Activity {
         datos = new Datos(this);
         setContentView(pantalla());
         pintar(0);
-        buscarVersion();
     }
 
     @Override
@@ -81,15 +89,38 @@ public final class MainActivity extends Activity {
     private void cerrar(String motivo) {
         ajustes.setVisibility(View.INVISIBLE);
         atajos.setVisibility(View.INVISIBLE);
-        estado.setText("Cerrada");
-        detalle.setText(motivo);
+        gestionar.setVisibility(View.INVISIBLE);
+        botones.setVisibility(View.GONE);
+        boton.setVisibility(View.VISIBLE);
         boton.setText("Entrar con la huella");
-        boton.setEnabled(true);
-        boton.setAlpha(1);
+        long falta = datos.falta();
+        if (falta > 0) {
+            long seg = (falta + 999) / 1000;
+            estado.setText("Espera " + seg / 60 + ":" + (seg % 60 < 10 ? "0" : "") + seg % 60);
+            detalle.setText("Demasiados intentos fallidos con la huella.");
+            boton.setEnabled(false);
+            boton.setAlpha(0.35f);
+            ui.removeCallbacks(cuenta);
+            ui.postDelayed(cuenta, 500);
+        } else {
+            estado.setText("Cerrada");
+            detalle.setText(motivo);
+            boton.setEnabled(true);
+            boton.setAlpha(1);
+        }
     }
 
+    private final Runnable cuenta = new Runnable() {
+        @Override
+        public void run() {
+            if (!Candado.abierto() && !preguntando) {
+                cerrar("");
+            }
+        }
+    };
+
     private void pedirHuella() {
-        if (preguntando) {
+        if (preguntando || datos.falta() > 0) {
             return;
         }
         preguntando = true;
@@ -124,18 +155,27 @@ public final class MainActivity extends Activity {
 
     private void empezar() {
         ajustes.setVisibility(View.VISIBLE);
+        buscarVersion();
         if (!datos.listo()) {
             estado.setText("Falta conectar");
-            detalle.setText("Dile a la app cuál es tu Netgear y cuál es la tele. Solo se hace una vez.");
-            boton.setText("Empezar");
+            detalle.setText("Conecta la app con tu Netgear. Solo se hace una vez.");
+            unBoton("Empezar");
             activar(true);
             return;
         }
         if (ocupado) {
+            unBoton("Un momento…");
             estado.setText("Un momento…");
             detalle.setText("");
             activar(false);
         } else {
+            // Primero lo último que se sabe, y enseguida lo que diga el Netgear.
+            aparatos = datos.aparatos();
+            if (aparatos.isEmpty()) {
+                unBoton("Un momento…");
+            } else {
+                mostrar(null);
+            }
             mirar();
         }
         // Sin este permiso, Android no deja que los botones rápidos avisen al terminar.
@@ -147,30 +187,30 @@ public final class MainActivity extends Activity {
 
     // --- Órdenes ---------------------------------------------------------------------------
 
+    /** El botón único: entrar, empezar, reintentar o añadir el primer aparato. */
     private void pulsado() {
         if (!Candado.abierto()) {
             pedirHuella();
         } else if (!datos.listo()) {
             startActivity(new Intent(this, AjustesActivity.class));
-        } else if (cortada == null) {
-            mirar();
+        } else if (vacia) {
+            anadir();
         } else {
-            ordenar(!cortada);
+            mirar();
         }
     }
 
-    /** Pregunta al Netgear cómo está la tele. */
     private void mirar() {
-        trabajar("Mirando cómo está la tele…", "", false, null);
+        trabajar("Mirando…", "", Tele.MIRAR, null);
     }
 
-    /** @param cortar true corta, false devuelve, null cambia al contrario de como esté */
-    private void ordenar(Boolean cortar) {
-        trabajar(cortar == null ? "Cambiando…" : cortar ? "Cortando…" : "Devolviendo…",
-                "Puede tardar medio minuto. El wifi de casa puede parpadear.", true, cortar);
+    private void cambiar(Netgear.Aparato a) {
+        trabajar((a.cortado ? "Devolviendo " : "Cortando ") + a.nombre + "…",
+                "Puede tardar medio minuto. El wifi de casa puede parpadear.", Tele.cambiar(a.mac, !a.cortado), a.mac);
     }
 
-    private void trabajar(String texto, String explicacion, final boolean cambiar, final Boolean cortar) {
+    /** @param mac el aparato que se está cambiando, o null */
+    private void trabajar(String texto, String explicacion, final Tele.Orden orden, final String mac) {
         ocupado = true;
         turno++;
         estado.setText(texto);
@@ -179,14 +219,14 @@ public final class MainActivity extends Activity {
         Tele.COLA.execute(new Runnable() {
             @Override
             public void run() {
-                boolean resultado = false;
+                List<Netgear.Aparato> lista = null;
                 Netgear.Fallo fallo = null;
                 try {
-                    resultado = cambiar ? Tele.cambiar(datos, cortar) : Tele.mirar(datos);
+                    lista = Tele.hacer(datos, orden);
                 } catch (Netgear.Fallo e) {
                     fallo = e;
                 }
-                final boolean bloqueada = resultado;
+                final List<Netgear.Aparato> quedan = lista;
                 final Netgear.Fallo error = fallo;
                 ui.post(new Runnable() {
                     @Override
@@ -195,7 +235,8 @@ public final class MainActivity extends Activity {
                         if (error != null) {
                             mostrarFallo(error);
                         } else {
-                            mostrar(bloqueada, cambiar);
+                            aparatos = quedan;
+                            mostrar(mac);
                         }
                         if (!Candado.abierto()) {
                             cerrar("");
@@ -206,41 +247,79 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void mostrar(boolean bloqueada, boolean recien) {
-        cortada = bloqueada;
-        estado.setText(bloqueada ? "La tele está cortada" : "La tele tiene wifi");
-        detalle.setText(bloqueada && recien ? "Lo que ya esté cargado puede seguir unos minutos."
-                : !bloqueada && recien ? "Tarda uno o dos minutos en volver a conectarse." : "");
-        boton.setText(bloqueada ? "Devolver tele" : "Cortar tele");
+    private void mostrar(String recien) {
+        vacia = aparatos.isEmpty();
+        if (vacia) {
+            estado.setText("Sin aparatos");
+            detalle.setText("Añade la tele, la consola o lo que quieras poder cortar. Lo verán todos los móviles "
+                    + "que tengan la app.");
+            unBoton("Añadir aparato");
+            activar(true);
+            animar(0);
+            return;
+        }
+        int cortados = 0;
+        for (Netgear.Aparato a : aparatos) {
+            cortados += a.cortado ? 1 : 0;
+        }
+        int n = aparatos.size();
+        estado.setText(n == 1 ? aparatos.get(0).nombre + (cortados == 1 ? ": sin wifi" : ": con wifi")
+                : cortados == 0 ? "Todos con wifi" : cortados == n ? "Todos sin wifi"
+                : cortados + " de " + n + " sin wifi");
+        Netgear.Aparato a = recien == null ? null : Datos.buscar(aparatos, recien);
+        detalle.setText(a == null ? "" : a.cortado ? "Lo que ya esté cargado puede seguir unos minutos."
+                : "Tarda uno o dos minutos en volver a conectarse.");
+        boton.setVisibility(View.GONE);
+        botones.setVisibility(View.VISIBLE);
+        botones.removeAllViews();
+        for (final Netgear.Aparato uno : aparatos) {
+            TextView b = grande(new Runnable() {
+                @Override
+                public void run() {
+                    cambiar(uno);
+                }
+            });
+            b.setText((uno.cortado ? "Devolver " : "Cortar ") + uno.nombre);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+            p.topMargin = dp(12);
+            botones.addView(b, p);
+        }
         activar(true);
-        animar(bloqueada ? 1 : 0);
-        if (bloqueada) {
-            vigilar(recien ? 20000 : 0);
+        pintar(noche);
+        animar(cortados == n ? 1 : 0);
+        if (a != null && a.cortado) {
+            vigilar(a);
         }
     }
 
     private void mostrarFallo(Netgear.Fallo e) {
-        cortada = null;
+        vacia = false;
         estado.setText("No he podido");
         detalle.setText(e.getMessage() + (e.clave ? " Entra en Ajustes para arreglarlo." : ""));
-        boton.setText("Reintentar");
+        unBoton("Reintentar");
         activar(true);
     }
 
-    /** Con la tele cortada, comprueba que no se haya ido a otro wifi. */
-    private void vigilar(final long espera) {
+    private void unBoton(String rotulo) {
+        botones.setVisibility(View.GONE);
+        boton.setVisibility(View.VISIBLE);
+        boton.setText(rotulo);
+    }
+
+    /** Recién cortado, comprueba que no se haya ido a otro wifi. */
+    private void vigilar(final Netgear.Aparato a) {
         final int mio = turno;
         new Thread(new Runnable() {
             @Override
             public void run() {
-                Netgear.dormir(espera);
-                if (mio == turno && Tele.sigueConRed(MainActivity.this, datos)) {
+                Netgear.dormir(20000);
+                if (mio == turno && Tele.sigueConRed(MainActivity.this, a.ip)) {
                     ui.post(new Runnable() {
                         @Override
                         public void run() {
                             if (mio == turno && Candado.abierto()) {
-                                estado.setText("Cortada, pero sigue con red");
-                                detalle.setText("La tele se ha ido a otro wifi. Mira si el router de la "
+                                estado.setText(a.nombre + ": sigue con red");
+                                detalle.setText("Está cortado, pero se ha ido a otro wifi. Mira si el router de la "
                                         + "compañía tiene encendida la luz WLAN y apágala.");
                             }
                         }
@@ -250,32 +329,186 @@ public final class MainActivity extends Activity {
         }).start();
     }
 
-    // --- Atajos y versiones ----------------------------------------------------------------
+    // --- Aparatos --------------------------------------------------------------------------
 
-    private void ponerAtajos() {
-        final boolean panel = Build.VERSION.SDK_INT >= 33;
-        String[] opciones = panel
-                ? new String[]{"Botón «Cortar tele»", "Botón «Devolver tele»", "Icono en el panel rápido"}
-                : new String[]{"Botón «Cortar tele»", "Botón «Devolver tele»"};
-        new AlertDialog.Builder(this).setTitle("¿Qué quieres añadir?")
-                .setItems(opciones, new DialogInterface.OnClickListener() {
+    private void gestionar() {
+        String[] nombres = new String[aparatos.size() + 1];
+        for (int i = 0; i < aparatos.size(); i++) {
+            nombres[i] = aparatos.get(i).nombre;
+        }
+        nombres[aparatos.size()] = "+ Añadir aparato";
+        new AlertDialog.Builder(this).setTitle("Aparatos de todos los móviles")
+                .setItems(nombres, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int i) {
-                        if (i == 2) {
-                            ponerEnPanel();
+                        if (i == aparatos.size()) {
+                            anadir();
                         } else {
-                            ponerBoton(i == 0 ? "cortar" : "devolver");
+                            editar(aparatos.get(i));
                         }
                     }
                 }).show();
     }
 
-    private void ponerBoton(String id) {
+    private void editar(final Netgear.Aparato a) {
+        new AlertDialog.Builder(this).setTitle(a.nombre)
+                .setItems(new String[]{"Cambiar nombre", "Quitar de la lista"}, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int i) {
+                        if (i == 0) {
+                            nombrar(a, "Cambiar nombre");
+                        } else {
+                            preguntarQuitar(a);
+                        }
+                    }
+                }).show();
+    }
+
+    private void preguntarQuitar(final Netgear.Aparato a) {
+        new AlertDialog.Builder(this).setTitle("¿Quitar " + a.nombre + "?")
+                .setMessage("Desaparecerá de todos los móviles" + (a.cortado ? " y recuperará el wifi." : "."))
+                .setPositiveButton("Quitar", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int i) {
+                        trabajar("Quitando " + a.nombre + "…", "Puede tardar medio minuto.", Tele.quitar(a.mac), null);
+                    }
+                }).setNegativeButton("Cancelar", null).show();
+    }
+
+    /** Enseña lo que hay conectado al Netgear para elegir uno. */
+    private void anadir() {
+        ocupado = true;
+        turno++;
+        estado.setText("Buscando aparatos…");
+        detalle.setText("El que quieras añadir tiene que estar encendido y conectado al wifi.");
+        activar(false);
+        final String propia = Datos.propia(this);
+        Tele.COLA.execute(new Runnable() {
+            @Override
+            public void run() {
+                final List<Netgear.Aparato> vistos = new ArrayList<>();
+                Netgear.Fallo fallo = null;
+                try {
+                    Tele.hacer(datos, new Tele.Orden() {
+                        @Override
+                        public void cumplir(Netgear n, List<Netgear.Aparato> ya) throws Netgear.Fallo {
+                            for (Netgear.Aparato a : n.conectados()) {
+                                // Ni los que ya están ni este móvil: cortado, no podría devolver nada.
+                                if (Datos.buscar(ya, a.mac) == null && !a.ip.equals(propia)) {
+                                    vistos.add(a);
+                                }
+                            }
+                        }
+                    });
+                } catch (Netgear.Fallo e) {
+                    fallo = e;
+                }
+                final Netgear.Fallo error = fallo;
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        ocupado = false;
+                        if (error != null) {
+                            mostrarFallo(error);
+                        } else {
+                            aparatos = datos.aparatos();
+                            mostrar(null);
+                        }
+                        if (!Candado.abierto()) {
+                            cerrar("");
+                        } else if (error == null) {
+                            elegir(vistos);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private void elegir(final List<Netgear.Aparato> vistos) {
+        Collections.sort(vistos, new Comparator<Netgear.Aparato>() {
+            @Override
+            public int compare(Netgear.Aparato a, Netgear.Aparato b) {
+                return a.nombre.isEmpty() != b.nombre.isEmpty() ? (a.nombre.isEmpty() ? 1 : -1)
+                        : a.nombre.compareToIgnoreCase(b.nombre);
+            }
+        });
+        String[] nombres = new String[vistos.size()];
+        for (int i = 0; i < nombres.length; i++) {
+            Netgear.Aparato a = vistos.get(i);
+            nombres[i] = (a.nombre.isEmpty() ? "Sin nombre" : a.nombre) + "\n" + a.mac;
+        }
+        new AlertDialog.Builder(this).setTitle(nombres.length == 0 ? "No hay más aparatos conectados" : "¿Cuál añades?")
+                .setItems(nombres, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int i) {
+                        Netgear.Aparato a = vistos.get(i);
+                        a.nombre = a.nombre.equals("LGwebOSTV") ? "Tele" : a.nombre;
+                        nombrar(a, "¿Cómo lo llamamos?");
+                    }
+                }).setNegativeButton("Cancelar", null).show();
+    }
+
+    private void nombrar(final Netgear.Aparato a, String pregunta) {
+        final EditText campo = new EditText(this);
+        campo.setSingleLine(true);
+        campo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        campo.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
+        campo.setText(a.nombre);
+        campo.selectAll();
+        FrameLayout marco = new FrameLayout(this);
+        marco.setPadding(dp(20), dp(8), dp(20), 0);
+        marco.addView(campo);
+        new AlertDialog.Builder(this).setTitle(pregunta).setView(marco)
+                .setPositiveButton("Guardar", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int i) {
+                        String nombre = campo.getText().toString().trim();
+                        Netgear.Aparato nuevo = new Netgear.Aparato();
+                        nuevo.mac = a.mac;
+                        nuevo.ip = a.ip;
+                        nuevo.nombre = nombre.isEmpty() ? "Aparato" : nombre;
+                        trabajar("Guardando " + nuevo.nombre + "…", "Puede tardar medio minuto. El wifi de casa puede "
+                                + "parpadear.", Tele.vincular(nuevo), null);
+                    }
+                }).setNegativeButton("Cancelar", null).show();
+    }
+
+    // --- Atajos y versiones ----------------------------------------------------------------
+
+    private void ponerAtajos() {
+        final List<String> opciones = new ArrayList<>();
+        for (Netgear.Aparato a : aparatos) {
+            opciones.add("Botón «Cortar " + a.nombre + "»");
+            opciones.add("Botón «Devolver " + a.nombre + "»");
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            opciones.add("Icono en el panel rápido");
+        }
+        new AlertDialog.Builder(this).setTitle("¿Qué quieres añadir?")
+                .setItems(opciones.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int i) {
+                        if (i / 2 < aparatos.size()) {
+                            ponerBoton(aparatos.get(i / 2), i % 2 == 0);
+                        } else {
+                            ponerEnPanel();
+                        }
+                    }
+                }).show();
+    }
+
+    private void ponerBoton(Netgear.Aparato a, boolean cortar) {
         ShortcutManager m = getSystemService(ShortcutManager.class);
-        if (m == null || !m.isRequestPinShortcutSupported()
-                || !m.requestPinShortcut(new ShortcutInfo.Builder(this, id).build(), null)) {
-            Toast.makeText(this, "Mantén pulsado el icono de la app y arrastra el atajo a la pantalla.",
-                    Toast.LENGTH_LONG).show();
+        ShortcutInfo atajo = new ShortcutInfo.Builder(this, (cortar ? "cortar-" : "devolver-") + a.mac)
+                .setShortLabel((cortar ? "Cortar " : "Devolver ") + a.nombre)
+                .setIcon(Icon.createWithResource(this, cortar ? R.mipmap.atajo_cortar : R.mipmap.atajo_devolver))
+                .setIntent(new Intent(this, AtajoActivity.class)
+                        .setAction(cortar ? TeleService.CORTAR : TeleService.DEVOLVER)
+                        .putExtra(TeleService.MAC, a.mac))
+                .build();
+        if (m == null || !m.isRequestPinShortcutSupported() || !m.requestPinShortcut(atajo, null)) {
+            Toast.makeText(this, "La pantalla de inicio de este móvil no admite atajos.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -304,6 +537,7 @@ public final class MainActivity extends Activity {
                 try {
                     HttpURLConnection c = (HttpURLConnection) new URL("https://raw.githubusercontent.com/" + REPO
                             + "/main/version.txt").openConnection();
+                    c.setUseCaches(false);
                     c.setConnectTimeout(8000);
                     c.setReadTimeout(8000);
                     int nueva = Integer.parseInt(Netgear.leer(c.getInputStream(), 64).trim());
@@ -372,37 +606,43 @@ public final class MainActivity extends Activity {
         estado.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         col.addView(estado, new LinearLayout.LayoutParams(-1, -2));
         detalle = texto(16, Typeface.DEFAULT);
-        detalle.setMinLines(3);
+        detalle.setMinLines(2);
         LinearLayout.LayoutParams pd = new LinearLayout.LayoutParams(-1, -2);
         pd.topMargin = dp(8);
         col.addView(detalle, pd);
 
-        boton = texto(20, Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        boton.setGravity(Gravity.CENTER);
-        boton.setMinHeight(dp(68));
-        boton.setClickable(true);
-        boton.setFocusable(true);
-        boton.setAccessibilityDelegate(COMO_BOTON);
-        boton.setOnClickListener(new View.OnClickListener() {
+        boton = grande(new Runnable() {
             @Override
-            public void onClick(View v) {
+            public void run() {
                 pulsado();
             }
         });
         LinearLayout.LayoutParams pb = new LinearLayout.LayoutParams(-1, -2);
-        pb.topMargin = dp(16);
+        pb.topMargin = dp(12);
         col.addView(boton, pb);
+        botones = new LinearLayout(this);
+        botones.setOrientation(LinearLayout.VERTICAL);
+        botones.setVisibility(View.GONE);
+        col.addView(botones, new LinearLayout.LayoutParams(-1, -2));
 
-        atajos = enlace("Añadir botones al móvil", new Runnable() {
+        gestionar = enlace("Añadir o quitar aparatos", new Runnable() {
+            @Override
+            public void run() {
+                gestionar();
+            }
+        });
+        gestionar.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams pg = new LinearLayout.LayoutParams(-1, -2);
+        pg.topMargin = dp(8);
+        col.addView(gestionar, pg);
+        atajos = enlace("Poner botones en este móvil", new Runnable() {
             @Override
             public void run() {
                 ponerAtajos();
             }
         });
         atajos.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams pa = new LinearLayout.LayoutParams(-1, -2);
-        pa.topMargin = dp(8);
-        col.addView(atajos, pa);
+        col.addView(atajos, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView s = new ScrollView(this);
         s.setFillViewport(true);
@@ -447,6 +687,22 @@ public final class MainActivity extends Activity {
         return t;
     }
 
+    private TextView grande(final Runnable accion) {
+        TextView t = texto(20, Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(dp(64));
+        t.setPadding(dp(20), dp(8), dp(20), dp(8));
+        t.setFocusable(true);
+        t.setAccessibilityDelegate(COMO_BOTON);
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                accion.run();
+            }
+        });
+        return t;
+    }
+
     private TextView enlace(String rotulo, final Runnable accion) {
         TextView t = texto(16, Typeface.create("sans-serif-medium", Typeface.NORMAL));
         t.setText(rotulo);
@@ -466,7 +722,13 @@ public final class MainActivity extends Activity {
     private void activar(boolean si) {
         boton.setEnabled(si);
         boton.setAlpha(si ? 1 : 0.35f);
-        atajos.setVisibility(datos.listo() ? View.VISIBLE : View.INVISIBLE);
+        for (int i = 0; i < botones.getChildCount(); i++) {
+            botones.getChildAt(i).setEnabled(si);
+            botones.getChildAt(i).setAlpha(si ? 1 : 0.35f);
+        }
+        int otros = si && datos.listo() && botones.getVisibility() == View.VISIBLE ? View.VISIBLE : View.INVISIBLE;
+        gestionar.setVisibility(otros);
+        atajos.setVisibility(otros);
     }
 
     private void animar(final float destino) {
@@ -489,15 +751,23 @@ public final class MainActivity extends Activity {
         raiz.setBackgroundColor(TeleView.mezcla(TeleView.DIA, TeleView.NOCHE, n));
         tele.noche(n);
         int tinta = n < 0.5f ? TeleView.NOCHE : TeleView.DIA;
-        for (TextView t : new TextView[]{titulo, estado, detalle, atajos, ajustes}) {
+        for (TextView t : new TextView[]{titulo, estado, detalle, gestionar, atajos, ajustes}) {
             t.setTextColor(tinta);
         }
-        boton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40808080),
-                fondo(TeleView.mezcla(TeleView.NOCHE, TeleView.LUZ, n), 34), null));
-        boton.setTextColor(n < 0.5f ? TeleView.DIA : TeleView.NOCHE);
+        vestir(boton, false, n);
+        for (int i = 0; i < botones.getChildCount() && i < aparatos.size(); i++) {
+            vestir((TextView) botones.getChildAt(i), aparatos.get(i).cortado, n);
+        }
         int v = raiz.getSystemUiVisibility();
         int claras = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         raiz.setSystemUiVisibility(n < 0.5f ? v | claras : v & ~claras);
+    }
+
+    /** Los que están cortados llevan siempre el color de la luz: son los que se pueden encender. */
+    private void vestir(TextView b, boolean cortado, float n) {
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40808080),
+                fondo(cortado ? TeleView.LUZ : TeleView.mezcla(TeleView.NOCHE, TeleView.LUZ, n), 32), null));
+        b.setTextColor(!cortado && n < 0.5f ? TeleView.DIA : TeleView.NOCHE);
     }
 
     private GradientDrawable fondo(int color, int radio) {
