@@ -30,8 +30,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import org.json.JSONObject;
-
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
@@ -297,12 +295,11 @@ public final class MainActivity extends Activity {
             @Override
             public void run() {
                 try {
-                    HttpURLConnection c = (HttpURLConnection) new URL("https://api.github.com/repos/" + REPO
-                            + "/releases/latest").openConnection();
+                    HttpURLConnection c = (HttpURLConnection) new URL("https://raw.githubusercontent.com/" + REPO
+                            + "/main/version.txt").openConnection();
                     c.setConnectTimeout(8000);
                     c.setReadTimeout(8000);
-                    String etiqueta = new JSONObject(Netgear.leer(c.getInputStream(), 1 << 20)).getString("tag_name");
-                    int nueva = Integer.parseInt(etiqueta.replaceAll("\\D", ""));
+                    int nueva = Integer.parseInt(Netgear.leer(c.getInputStream(), 64).trim());
                     if (nueva > getPackageManager().getPackageInfo(getPackageName(), 0).versionCode) {
                         ui.post(new Runnable() {
                             @Override
@@ -321,7 +318,7 @@ public final class MainActivity extends Activity {
     private void descargar() {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/" + REPO
-                    + "/releases/latest/download/wifi-casa.apk")));
+                    + "/raw/main/wifi-casa.apk")));
         } catch (ActivityNotFoundException e) {
             Toast.makeText(this, "No encuentro un navegador para descargarla.", Toast.LENGTH_LONG).show();
         }

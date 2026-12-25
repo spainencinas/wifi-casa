@@ -2,7 +2,7 @@
 
 App de Android que corta y devuelve el wifi de la tele. Bloquea su dirección MAC en un punto de acceso Netgear WAX610, sin afectar a los demás aparatos.
 
-**Descargar:** https://github.com/spainencinas/wifi-casa/releases/latest/download/wifi-casa.apk
+**Descargar:** https://github.com/spainencinas/wifi-casa/raw/main/wifi-casa.apk
 
 ## Instalar en un móvil
 
@@ -31,7 +31,7 @@ La contraseña, la MAC y las direcciones se guardan solo en cada móvil. No las 
 
 ## Código
 
-- `app/`: la app. Se compila con `app/compilar.sh`. La llave de firma no está en el repositorio; sin ella, los móviles no aceptan la actualización.
+- `app/`: la app. Se compila con `app/compilar.sh`, que deja `wifi-casa.apk` y `version.txt` en la raíz. La llave de firma no está en el repositorio; sin ella, los móviles no aceptan la actualización.
 - `instalar.sh` y `wifi_casa.py`: versión anterior, con botones de Termux. Se instala con `git clone https://github.com/spainencinas/wifi-casa ~/wifi-casa && bash ~/wifi-casa/instalar.sh`.
 
 La forma de hablar con el Netgear parte del proyecto [rroller/netgear](https://github.com/rroller/netgear) (licencia MIT).
