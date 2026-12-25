@@ -30,6 +30,21 @@ public final class AjustesActivity extends Activity {
     private EditText host, clave;
     private TextView aviso;
     private Button conectar;
+    private TextView codigo, cambia;
+
+    private final Runnable reloj = new Runnable() {
+        @Override
+        public void run() {
+            long ms = System.currentTimeMillis();
+            String c = Rescate.ahora(datos.clave(), ms);
+            if (c.length() == 6) {
+                codigo.setText(c.substring(0, 3) + " " + c.substring(3));
+                cambia.setText("Cambia en " + (Rescate.PASO - ms / 1000 % Rescate.PASO) + " s. Sirve para entrar en la "
+                        + "app del otro móvil si se le bloquea la huella.");
+            }
+            ui.postDelayed(this, 1000 - ms % 1000);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle b) {
@@ -43,6 +58,12 @@ public final class AjustesActivity extends Activity {
         texto(col, guardada ? "Todo está guardado. Entra aquí solo si cambias la contraseña o el Netgear."
                 : "Solo se hace una vez en cada móvil. Los aparatos se comparten solos.", 16, 8);
 
+        if (guardada) {
+            texto(col, "Código de rescate", 14, 28);
+            codigo = texto(col, "", 40, 0);
+            codigo.setTypeface(android.graphics.Typeface.MONOSPACE);
+            cambia = texto(col, "", 14, 0);
+        }
         texto(col, "Dirección del Netgear", 14, 28);
         host = campo(col, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         host.setText(datos.host());
@@ -100,7 +121,15 @@ public final class AjustesActivity extends Activity {
         super.onResume();
         if (!Candado.abierto()) {
             finish(); // Se ha salido de la app: la pantalla principal pide la huella otra vez.
+        } else if (codigo != null) {
+            reloj.run();
         }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        ui.removeCallbacks(reloj);
     }
 
     private void buscar() {

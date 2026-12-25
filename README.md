@@ -17,6 +17,7 @@ App de Android para la familia que corta y devuelve el wifi de la tele, la conso
 - **Aparatos compartidos:** la lista se guarda en el propio Netgear, en un grupo de MAC ACL libre que la app llama «App wifi casa». No la borres ni la asignes a una red.
 - **Botones rápidos:** cambian el aparato sin abrir la app ni pedir la huella, y avisan al terminar.
 - **Huella:** la app la pide al entrar. Tras 5 fallos hay que esperar un minuto. Sin huella registrada, pide el PIN del móvil.
+- **Código de rescate:** si a un móvil se le bloquea la huella, puede entrar con el código que enseña el otro en **Ajustes**, que cambia cada 30 segundos. Funciona sin internet, siempre que los dos tengan guardada la misma contraseña del Netgear y la hora automática.
 - Un vídeo ya cargado puede seguir unos minutos después de cortar.
 - Solo funciona con el móvil en el wifi de casa. Cuando hay una versión nueva, la app avisa.
 

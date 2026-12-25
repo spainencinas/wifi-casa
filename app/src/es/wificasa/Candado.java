@@ -34,6 +34,12 @@ public final class Candado extends Application implements Application.ActivityLi
 
     static void abrir() {
         abierto = true;
+        pedirPin = false;
+    }
+
+    /** Android ha anulado la huella por demasiados fallos. */
+    static boolean anulada() {
+        return pedirPin;
     }
 
     @SuppressWarnings("deprecation")
@@ -41,7 +47,6 @@ public final class Candado extends Application implements Application.ActivityLi
         KeyguardManager km = a.getSystemService(KeyguardManager.class);
         final Datos datos = new Datos(a);
         boolean huella = Build.VERSION.SDK_INT >= 28 && hayHuella(a) && !pedirPin;
-        pedirPin = false;
         if (!huella) {
             // Sin huella registrada, o si Android la ha anulado por muchos fallos, se pide el PIN del móvil.
             // Sin PIN, no hay nada con lo que proteger.
@@ -84,7 +89,7 @@ public final class Candado extends Application implements Application.ActivityLi
                         if (codigo == BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT) {
                             pedirPin = true;
                             r.cerrado("Android ha anulado la huella por demasiados fallos. Entra con el PIN del móvil "
-                                    + "y volverá a funcionar.");
+                                    + "o con el código de rescate del otro.");
                             return;
                         }
                         boolean cancelado = codigo == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED

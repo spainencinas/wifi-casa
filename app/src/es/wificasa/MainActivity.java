@@ -49,7 +49,7 @@ public final class MainActivity extends Activity {
     private Datos datos;
     private View raiz;
     private TeleView tele;
-    private TextView titulo, estado, detalle, boton, gestionar, atajos, ajustes, novedad;
+    private TextView titulo, estado, detalle, boton, gestionar, atajos, rescate, ajustes, novedad;
     private LinearLayout botones;
     private List<Netgear.Aparato> aparatos = new ArrayList<>();
     private boolean ocupado, preguntando, pedirSola, vacia;
@@ -94,6 +94,7 @@ public final class MainActivity extends Activity {
         boton.setVisibility(View.VISIBLE);
         boton.setText("Entrar con la huella");
         long falta = datos.falta();
+        rescate.setVisibility(datos.listo() && (falta > 0 || Candado.anulada()) ? View.VISIBLE : View.GONE);
         if (falta > 0) {
             long seg = (falta + 999) / 1000;
             estado.setText("Espera " + seg / 60 + ":" + (seg % 60 < 10 ? "0" : "") + seg % 60);
@@ -118,6 +119,39 @@ public final class MainActivity extends Activity {
             }
         }
     };
+
+    /** Entrar con el código que enseña el otro móvil en Ajustes. */
+    private void pedirCodigo() {
+        long falta = datos.faltaCodigo();
+        if (falta > 0) {
+            Toast.makeText(this, "Demasiados códigos equivocados. Espera " + falta + " segundos.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        final EditText campo = new EditText(this);
+        campo.setInputType(InputType.TYPE_CLASS_NUMBER);
+        campo.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)});
+        campo.setTextSize(28);
+        campo.setGravity(Gravity.CENTER);
+        FrameLayout marco = new FrameLayout(this);
+        marco.setPadding(dp(20), dp(8), dp(20), 0);
+        marco.addView(campo);
+        new AlertDialog.Builder(this).setTitle("Código de rescate")
+                .setMessage("Está en el otro móvil: Wifi casa > Ajustes. Cambia cada 30 segundos.").setView(marco)
+                .setPositiveButton("Entrar", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int i) {
+                        if (Rescate.vale(datos.clave(), campo.getText().toString(), System.currentTimeMillis())) {
+                            datos.sinEspera();
+                            Candado.abrir();
+                            empezar();
+                        } else {
+                            datos.codigoMalo();
+                            Toast.makeText(MainActivity.this, "Ese código no vale.", Toast.LENGTH_LONG).show();
+                        }
+                    }
+                }).setNegativeButton("Cancelar", null).show();
+    }
 
     private void pedirHuella() {
         if (preguntando || datos.falta() > 0) {
@@ -155,6 +189,7 @@ public final class MainActivity extends Activity {
 
     private void empezar() {
         ajustes.setVisibility(View.VISIBLE);
+        rescate.setVisibility(View.GONE);
         buscarVersion();
         if (!datos.listo()) {
             estado.setText("Falta conectar");
@@ -625,6 +660,18 @@ public final class MainActivity extends Activity {
         botones.setVisibility(View.GONE);
         col.addView(botones, new LinearLayout.LayoutParams(-1, -2));
 
+        rescate = enlace("Entrar con código de rescate", new Runnable() {
+            @Override
+            public void run() {
+                pedirCodigo();
+            }
+        });
+        rescate.setGravity(Gravity.CENTER);
+        rescate.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pr = new LinearLayout.LayoutParams(-1, -2);
+        pr.topMargin = dp(8);
+        col.addView(rescate, pr);
+
         gestionar = enlace("Añadir o quitar aparatos", new Runnable() {
             @Override
             public void run() {
@@ -751,7 +798,7 @@ public final class MainActivity extends Activity {
         raiz.setBackgroundColor(TeleView.mezcla(TeleView.DIA, TeleView.NOCHE, n));
         tele.noche(n);
         int tinta = n < 0.5f ? TeleView.NOCHE : TeleView.DIA;
-        for (TextView t : new TextView[]{titulo, estado, detalle, gestionar, atajos, ajustes}) {
+        for (TextView t : new TextView[]{titulo, estado, detalle, gestionar, atajos, rescate, ajustes}) {
             t.setTextColor(tinta);
         }
         vestir(boton, false, n);

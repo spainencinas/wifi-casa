@@ -121,6 +121,28 @@ final class Datos {
         return falta > Candado.ESPERA ? 0 : Math.max(0, falta); // Más de la cuenta: han cambiado la hora.
     }
 
+    void sinEspera() {
+        p.edit().remove("espera").remove("fallos").remove("esperaCodigo").apply();
+    }
+
+    /** Segundos que faltan para poder probar otro código de rescate. */
+    long faltaCodigo() {
+        long falta = p.getLong("esperaCodigo", 0) - System.currentTimeMillis();
+        return falta > Candado.ESPERA ? 0 : (Math.max(0, falta) + 999) / 1000;
+    }
+
+    /** Apunta un código equivocado: al quinto, un minuto sin poder probar. */
+    void codigoMalo() {
+        int fallos = p.getInt("fallos", 0) + 1;
+        SharedPreferences.Editor e = p.edit();
+        if (fallos >= 5) {
+            e.putLong("esperaCodigo", System.currentTimeMillis() + Candado.ESPERA).putInt("fallos", 0);
+        } else {
+            e.putInt("fallos", fallos);
+        }
+        e.apply();
+    }
+
     void esperar() {
         p.edit().putLong("espera", System.currentTimeMillis() + Candado.ESPERA).apply();
     }
