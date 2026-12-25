@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Wifi casa</string>
+    <string name="ajustes">Ajustes</string>
+    <string name="tile">Tele</string>
+    <string name="cortar">Cortar tele</string>
+    <string name="devolver">Devolver tele</string>
+    <color name="fondo_icono">#1D2438</color>
+    <style name="Tema" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#C8501E</item>
+        <item name="android:windowBackground">@color/papel</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <color name="papel">#FFF6E6</color>
+</resources>

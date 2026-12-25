@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="cortar"
+        android:enabled="true"
+        android:icon="@mipmap/atajo_cortar"
+        android:shortcutShortLabel="@string/cortar">
+        <intent android:action="es.wificasa.CORTAR" android:targetPackage="es.wificasa" android:targetClass="es.wificasa.AtajoActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="devolver"
+        android:enabled="true"
+        android:icon="@mipmap/atajo_devolver"
+        android:shortcutShortLabel="@string/devolver">
+        <intent android:action="es.wificasa.DEVOLVER" android:targetPackage="es.wificasa" android:targetClass="es.wificasa.AtajoActivity" />
+    </shortcut>
+</shortcuts>

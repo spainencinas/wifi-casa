@@ -1,35 +1,18 @@
 # wifi-casa
 
-Botones para el móvil (Android) que cortan y devuelven el wifi de la tele. Bloquean su dirección MAC en un punto de acceso Netgear WAX610, sin afectar a los demás aparatos.
+App de Android que corta y devuelve el wifi de la tele. Bloquea su dirección MAC en un punto de acceso Netgear WAX610, sin afectar a los demás aparatos.
+
+**Descargar:** https://github.com/spainencinas/wifi-casa/releases/latest/download/wifi-casa.apk
 
 ## Instalar en un móvil
 
-1. Instala **Termux** y **Termux:Widget** desde F-Droid (no desde Google Play):
-   - https://f-droid.org/es/packages/com.termux/
-   - https://f-droid.org/es/packages/com.termux.widget/
-2. Conecta el móvil al wifi de casa y enciende la tele.
-3. Abre Termux y pega esta línea:
-
-   ```
-   pkg update -y && pkg upgrade -y -o Dpkg::Options::=--force-confold && pkg install -y git python && git clone https://github.com/spainencinas/wifi-casa ~/wifi-casa && bash ~/wifi-casa/instalar.sh
-   ```
-
+1. Conecta el móvil al wifi de casa y enciende la tele.
+2. Abre el enlace de arriba en el móvil, descarga el archivo y ábrelo. Android pedirá permiso para instalar apps desde el navegador.
+3. Abre **Wifi casa** y pulsa **Empezar**. La app busca sola el Netgear.
 4. Pon la contraseña de administrador del Netgear y elige la tele en la lista.
-5. Añade el widget de Termux:Widget a la pantalla de inicio.
+5. Pulsa **Añadir botones al móvil** para tener «Cortar tele» y «Devolver tele» en la pantalla de inicio o en el panel rápido.
 
-## Botones
-
-- **Cortar tele**: la deja sin wifi. Un vídeo ya cargado puede seguir unos minutos.
-- **Devolver tele**: le devuelve el wifi.
-- **Actualizar**: descarga la última versión de este repositorio.
-
-Solo funcionan con el móvil en el wifi de casa.
-
-## Cambiar la contraseña o la tele
-
-```
-bash ~/wifi-casa/instalar.sh configurar
-```
+Un vídeo ya cargado puede seguir unos minutos después de cortar. Solo funciona con el móvil en el wifi de casa. Cuando hay una versión nueva, la app avisa.
 
 ## Preparar el Netgear (una sola vez)
 
@@ -44,6 +27,11 @@ Mira si el router de la compañía emite otro wifi con el mismo nombre (luz WLAN
 
 ## Privacidad
 
-La contraseña, la MAC y las direcciones se guardan solo en cada móvil, en `~/.config/wifi-casa/config.json`. No las subas aquí: el repositorio es público.
+La contraseña, la MAC y las direcciones se guardan solo en cada móvil. No las subas aquí: el repositorio es público.
+
+## Código
+
+- `app/`: la app. Se compila con `app/compilar.sh`. La llave de firma no está en el repositorio; sin ella, los móviles no aceptan la actualización.
+- `instalar.sh` y `wifi_casa.py`: versión anterior, con botones de Termux. Se instala con `git clone https://github.com/spainencinas/wifi-casa ~/wifi-casa && bash ~/wifi-casa/instalar.sh`.
 
 La forma de hablar con el Netgear parte del proyecto [rroller/netgear](https://github.com/rroller/netgear) (licencia MIT).
