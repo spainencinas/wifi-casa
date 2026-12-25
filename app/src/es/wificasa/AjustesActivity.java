@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.text.method.PasswordTransformationMethod;
 import android.view.ViewGroup;
 import android.view.View;
 import android.widget.Button;
@@ -42,14 +43,20 @@ public final class AjustesActivity extends Activity {
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        texto(col, "Conectar con el Netgear", 26, 0);
-        texto(col, "Enciende la tele y déjala conectada al wifi antes de seguir.", 16, 8);
+        final boolean guardada = datos.listo();
+        texto(col, guardada ? "Ajustes" : "Conectar con el Netgear", 26, 0);
+        texto(col, guardada ? "Todo está guardado. Entra aquí solo para elegir otra tele o si cambias la contraseña "
+                + "del Netgear." : "Enciende la tele y déjala conectada al wifi antes de seguir.", 16, 8);
 
         texto(col, "Dirección del Netgear", 14, 28);
         host = campo(col, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         host.setText(datos.host());
         texto(col, "Contraseña de administrador (usuario admin)", 14, 20);
         clave = campo(col, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        clave.setTransformationMethod(PasswordTransformationMethod.getInstance());
+        if (guardada) {
+            clave.setHint("Guardada. Vacía = no cambiarla");
+        }
         CheckBox ver = new CheckBox(this);
         ver.setText("Mostrar contraseña");
         ver.setTextColor(TeleView.NOCHE);
@@ -57,15 +64,14 @@ public final class AjustesActivity extends Activity {
         ver.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton v, boolean si) {
-                clave.setInputType(InputType.TYPE_CLASS_TEXT | (si ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                        : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                clave.setTransformationMethod(si ? null : PasswordTransformationMethod.getInstance());
                 clave.setSelection(clave.length());
             }
         });
         col.addView(ver);
 
         conectar = new Button(this);
-        conectar.setText("Conectar");
+        conectar.setText(guardada ? "Elegir la tele" : "Conectar");
         conectar.setAllCaps(false);
         conectar.setTextSize(18);
         conectar.setMinHeight(dp(60));
@@ -91,6 +97,14 @@ public final class AjustesActivity extends Activity {
         setContentView(s);
         if (datos.host().isEmpty()) {
             buscar();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!Candado.abierto()) {
+            finish(); // Se ha salido de la app: la pantalla principal pide la huella otra vez.
         }
     }
 
@@ -157,7 +171,10 @@ public final class AjustesActivity extends Activity {
 
     private void conectar() {
         final String h = host.getText().toString().trim().replaceFirst("^https?://", "").split("[/:]")[0];
-        final String k = clave.getText().toString();
+        // La contraseña guardada solo se envía al Netgear de siempre, reconocido por su certificado.
+        final boolean misma = clave.length() == 0 && h.equals(datos.host());
+        final String k = misma ? datos.clave() : clave.getText().toString();
+        final String conocida = misma ? datos.huella() : "";
         if (h.isEmpty() || k.isEmpty()) {
             aviso.setText("Faltan la dirección o la contraseña.");
             return;
@@ -171,7 +188,7 @@ public final class AjustesActivity extends Activity {
                 final List<Netgear.Aparato> aparatos = new ArrayList<>();
                 Netgear n = null;
                 try {
-                    n = new Netgear(h, k, "", datos.wifi());
+                    n = new Netgear(h, k, conocida, datos.wifi());
                     n.entrar();
                     try {
                         List<String> bloqueadas = n.bloqueadas();
@@ -258,8 +275,8 @@ public final class AjustesActivity extends Activity {
 
     private EditText campo(LinearLayout col, int tipo) {
         EditText e = new EditText(this);
-        e.setInputType(tipo);
         e.setSingleLine(true);
+        e.setInputType(tipo);
         e.setTextSize(18);
         e.setTextColor(TeleView.NOCHE);
         e.setMinHeight(dp(52));

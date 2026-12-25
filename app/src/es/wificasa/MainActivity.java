@@ -8,6 +8,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.Typeface;
@@ -15,7 +16,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
-import android.net.Network;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -30,28 +30,19 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.IOException;
 import java.net.HttpURLConnection;
-import java.net.InetSocketAddress;
-import java.net.Socket;
 import java.net.URL;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
     private static final String REPO = "spainencinas/wifi-casa";
 
-    /** Orden que llega de un atajo; se cumple al mostrarse la pantalla. */
-    static volatile String pendiente;
-
-    private static final ExecutorService COLA = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private Datos datos;
     private View raiz;
     private TeleView tele;
     private TextView titulo, estado, detalle, boton, atajos, ajustes, novedad;
-    private boolean ocupado;
+    private boolean ocupado, preguntando, pedirSola;
     private Boolean cortada;
     private float noche;
     private volatile int turno;
@@ -66,38 +57,100 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        // La huella se pide sola una vez cada vez que se entra; si se cancela, con el botón.
+        pedirSola = true;
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        if (Candado.abierto()) {
+            empezar();
+        } else if (!preguntando) {
+            if (pedirSola) {
+                cerrar("");
+                pedirHuella();
+            }
+        }
+        pedirSola = false;
+    }
+
+    /** Lo que se ve hasta que se pone la huella. */
+    private void cerrar(String motivo) {
+        ajustes.setVisibility(View.INVISIBLE);
+        atajos.setVisibility(View.INVISIBLE);
+        estado.setText("Cerrada");
+        detalle.setText(motivo);
+        boton.setText("Entrar con la huella");
+        boton.setEnabled(true);
+        boton.setAlpha(1);
+    }
+
+    private void pedirHuella() {
+        if (preguntando) {
+            return;
+        }
+        preguntando = true;
+        Candado.pedir(this, new Candado.Respuesta() {
+            @Override
+            public void abierto() {
+                preguntando = false;
+                empezar();
+            }
+
+            @Override
+            public void cerrado(String motivo) {
+                preguntando = false;
+                cerrar(motivo);
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int que, int resultado, Intent i) {
+        super.onActivityResult(que, resultado, i);
+        if (que == Candado.PIN) { // Android llama aquí justo antes de onResume.
+            preguntando = false;
+            pedirSola = false;
+            if (resultado == RESULT_OK) {
+                Candado.abrir();
+            } else {
+                cerrar("");
+            }
+        }
+    }
+
+    private void empezar() {
+        ajustes.setVisibility(View.VISIBLE);
         if (!datos.listo()) {
-            pendiente = null;
             estado.setText("Falta conectar");
             detalle.setText("Dile a la app cuál es tu Netgear y cuál es la tele. Solo se hace una vez.");
             boton.setText("Empezar");
             activar(true);
-        } else if (!ocupado && !atenderAtajo()) {
+            return;
+        }
+        if (ocupado) {
+            estado.setText("Un momento…");
+            detalle.setText("");
+            activar(false);
+        } else {
             mirar();
         }
-    }
-
-    private boolean atenderAtajo() {
-        String orden = pendiente;
-        pendiente = null;
-        if (AtajoActivity.CORTAR.equals(orden)) {
-            ordenar(Boolean.TRUE);
-        } else if (AtajoActivity.DEVOLVER.equals(orden)) {
-            ordenar(Boolean.FALSE);
-        } else if (AtajoActivity.CAMBIAR.equals(orden)) {
-            ordenar(null);
-        } else {
-            return false;
+        // Sin este permiso, Android no deja que los botones rápidos avisen al terminar.
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                != PackageManager.PERMISSION_GRANTED && datos.primeraVez("avisos")) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         }
-        return true;
     }
 
     // --- Órdenes ---------------------------------------------------------------------------
 
     private void pulsado() {
-        if (!datos.listo()) {
+        if (!Candado.abierto()) {
+            pedirHuella();
+        } else if (!datos.listo()) {
             startActivity(new Intent(this, AjustesActivity.class));
         } else if (cortada == null) {
             mirar();
@@ -123,31 +176,15 @@ public final class MainActivity extends Activity {
         estado.setText(texto);
         detalle.setText(explicacion);
         activar(false);
-        COLA.execute(new Runnable() {
+        Tele.COLA.execute(new Runnable() {
             @Override
             public void run() {
                 boolean resultado = false;
                 Netgear.Fallo fallo = null;
                 try {
-                    Netgear n = datos.netgear();
-                    n.entrar();
-                    try {
-                        resultado = n.bloqueadas().contains(datos.mac());
-                        if (cambiar) {
-                            boolean quiero = cortar == null ? !resultado : cortar;
-                            if (quiero) {
-                                recordarIp(n);
-                            }
-                            n.bloquear(datos.mac(), quiero);
-                            resultado = quiero;
-                        }
-                    } finally {
-                        n.salir();
-                    }
+                    resultado = cambiar ? Tele.cambiar(datos, cortar) : Tele.mirar(datos);
                 } catch (Netgear.Fallo e) {
                     fallo = e;
-                } catch (RuntimeException e) {
-                    fallo = new Netgear.Fallo("Algo no ha ido bien (" + e.getClass().getSimpleName() + ").");
                 }
                 final boolean bloqueada = resultado;
                 final Netgear.Fallo error = fallo;
@@ -160,21 +197,13 @@ public final class MainActivity extends Activity {
                         } else {
                             mostrar(bloqueada, cambiar);
                         }
-                        if (pendiente != null) {
-                            atenderAtajo(); // Han pulsado un atajo mientras terminaba lo anterior.
+                        if (!Candado.abierto()) {
+                            cerrar("");
                         }
                     }
                 });
             }
         });
-    }
-
-    private void recordarIp(Netgear n) throws Netgear.Fallo {
-        for (Netgear.Aparato a : n.conectados()) {
-            if (a.mac.equals(datos.mac()) && !a.ip.isEmpty()) {
-                datos.ip(a.ip);
-            }
-        }
     }
 
     private void mostrar(boolean bloqueada, boolean recien) {
@@ -201,19 +230,15 @@ public final class MainActivity extends Activity {
     /** Con la tele cortada, comprueba que no se haya ido a otro wifi. */
     private void vigilar(final long espera) {
         final int mio = turno;
-        final String ip = datos.ip();
-        if (ip.isEmpty()) {
-            return;
-        }
         new Thread(new Runnable() {
             @Override
             public void run() {
                 Netgear.dormir(espera);
-                if (mio == turno && responde(ip)) {
+                if (mio == turno && Tele.sigueConRed(MainActivity.this, datos)) {
                     ui.post(new Runnable() {
                         @Override
                         public void run() {
-                            if (mio == turno) {
+                            if (mio == turno && Candado.abierto()) {
                                 estado.setText("Cortada, pero sigue con red");
                                 detalle.setText("La tele se ha ido a otro wifi. Mira si el router de la "
                                         + "compañía tiene encendida la luz WLAN y apágala.");
@@ -223,24 +248,6 @@ public final class MainActivity extends Activity {
                 }
             }
         }).start();
-    }
-
-    private boolean responde(String ip) {
-        Network red = Datos.red(this);
-        if (red == null) {
-            return false;
-        }
-        for (int puerto : new int[]{3001, 3000}) {
-            try (Socket s = red.getSocketFactory().createSocket()) {
-                s.connect(new InetSocketAddress(ip, puerto), 2500);
-                return true;
-            } catch (IOException e) {
-                if (String.valueOf(e.getMessage()).contains("ECONNREFUSED")) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     // --- Atajos y versiones ----------------------------------------------------------------

@@ -48,12 +48,32 @@ final class Datos {
                 .putString("mac", mac).putString("ip", ip).apply();
     }
 
+    String huella() {
+        return p.getString("huella", "");
+    }
+
+    /** Cómo estaba la tele la última vez que se miró. */
+    boolean cortada() {
+        return p.getBoolean("cortada", false);
+    }
+
+    void cortada(boolean si) {
+        p.edit().putBoolean("cortada", si).apply();
+    }
+
+    /** Dice si es la primera vez que se pregunta, para no pedir el permiso de avisos a cada rato. */
+    boolean primeraVez(String que) {
+        boolean primera = !p.contains(que);
+        p.edit().putBoolean(que, true).apply();
+        return primera;
+    }
+
     void ip(String ip) {
         p.edit().putString("ip", ip).apply();
     }
 
     Netgear netgear() throws Netgear.Fallo {
-        return new Netgear(host(), clave(), p.getString("huella", ""), wifi());
+        return new Netgear(host(), clave(), huella(), wifi());
     }
 
     /** Red wifi del móvil, aunque también tenga datos encendidos. */

@@ -12,6 +12,8 @@ App de Android que corta y devuelve el wifi de la tele. Bloquea su dirección MA
 4. Pon la contraseña de administrador del Netgear y elige la tele en la lista.
 5. Pulsa **Añadir botones al móvil** para tener «Cortar tele» y «Devolver tele» en la pantalla de inicio o en el panel rápido.
 
+La app se abre con la huella (o con el PIN del móvil, si no hay huella). Los botones rápidos cambian la tele sin abrir la app ni pedir la huella, y avisan al terminar.
+
 Un vídeo ya cargado puede seguir unos minutos después de cortar. Solo funciona con el móvil en el wifi de casa. Cuando hay una versión nueva, la app avisa.
 
 ## Preparar el Netgear (una sola vez)
