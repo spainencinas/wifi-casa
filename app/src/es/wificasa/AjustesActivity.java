@@ -213,12 +213,7 @@ public final class AjustesActivity extends Activity {
                 Netgear n = null;
                 try {
                     n = new Netgear(h, k, conocida, datos.wifi());
-                    n.entrar();
-                    try {
-                        n.bloqueadas(); // Comprueba que el bloqueo por MAC está preparado.
-                    } finally {
-                        n.salir();
-                    }
+                    n.bloqueadas(); // Entra y comprueba que el bloqueo por MAC está preparado.
                 } catch (Netgear.Fallo e) {
                     error = e.getMessage();
                 } catch (RuntimeException e) {
@@ -226,6 +221,7 @@ public final class AjustesActivity extends Activity {
                 }
                 final String fallo = error;
                 final String huella = n == null ? "" : n.huella();
+                final String sesion = n == null ? "" : n.sesion();
                 ui.post(new Runnable() {
                     @Override
                     public void run() {
@@ -237,6 +233,7 @@ public final class AjustesActivity extends Activity {
                             aviso.setText(fallo);
                         } else {
                             datos.conexion(h, k, huella);
+                            datos.sesion(sesion);
                             finish();
                         }
                     }

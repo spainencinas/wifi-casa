@@ -64,7 +64,6 @@ final class Tele {
     static Casa hacer(Datos d, Orden orden) throws Netgear.Fallo {
         try {
             Netgear n = d.netgear();
-            n.entrar();
             try {
                 Casa c = n.casa();
                 byte[] antes = c.bytes();
@@ -129,7 +128,7 @@ final class Tele {
                 d.casa(c);
                 return c;
             } finally {
-                n.salir();
+                d.sesion(n.sesion());
             }
         } catch (RuntimeException e) {
             throw new Netgear.Fallo("Algo no ha ido bien (" + e.getClass().getSimpleName() + ").");

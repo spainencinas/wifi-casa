@@ -92,9 +92,24 @@ final class Netgear {
         return mac.trim().toUpperCase(Locale.ROOT).replace(':', '-');
     }
 
-    // --- Órdenes ---------------------------------------------------------------------------
+    // --- Sesión ----------------------------------------------------------------------------
+    // El Netgear admite unas pocas sesiones a la vez (cuatro o cinco) y tarda en soltarlas. Por eso cada móvil
+    // guarda la suya y la aprovecha siempre; solo entra de nuevo cuando el Netgear le dice que ya no vale.
 
-    void entrar() throws Fallo {
+    String sesion() {
+        return cookie == null || permiso == null ? "" : cookie + "\n" + permiso;
+    }
+
+    void sesion(String guardada) {
+        String[] s = guardada.split("\n");
+        if (s.length == 2) {
+            cookie = s[0];
+            permiso = s[1];
+        }
+    }
+
+
+    private void entrar() throws Fallo {
         cookie = null;
         permiso = null;
         try {
@@ -116,20 +131,17 @@ final class Netgear {
             if (r.estado == 401 || r.estado == 403 || codigo.equals("26") || codigo.equals("27")) {
                 throw new Fallo("El Netgear rechaza la contraseña.", true);
             }
+            if (cuerpo.optString("status").equals("401") || cuerpo.optString("status").equals("100")) {
+                permiso = null;
+                throw new Fallo("El Netgear no admite más entradas por ahora. Cierra su página en el ordenador, "
+                        + "espera 10 minutos y reintenta. Si sigue igual, desenchúfalo 10 segundos.");
+            }
             if (permiso == null || permiso.isEmpty() || cookie == null) {
                 throw new Fallo("El Netgear contesta, pero no me deja entrar (HTTP " + r.estado
                         + ", estado " + cuerpo.optString("status", "?") + ").");
             }
         } catch (JSONException e) {
             throw new Fallo("El Netgear ha contestado algo que no entiendo.");
-        }
-    }
-
-    void salir() {
-        try {
-            enviar("POST", "/logout", "{\"admin\": \"admin\"}", 5000);
-        } catch (Fallo ignorado) {
-            // La sesión caduca sola.
         }
     }
 
@@ -316,11 +328,6 @@ final class Netgear {
                 return true;
             }
             dormir(3000);
-            try {
-                entrar();
-            } catch (Fallo ignorado) {
-                // Aún no ha vuelto el wifi: se reintenta.
-            }
         }
         return false;
     }
@@ -397,8 +404,18 @@ final class Netgear {
     }
 
     private JSONObject pedir(String sistema, int espera) throws Fallo {
+        boolean nueva = permiso == null;
+        if (nueva) {
+            entrar();
+        }
         Respuesta r = enviar("POST", "/socketCommunication", "{\"system\":" + sistema + "}", espera);
         JSONObject cuerpo = json(r.texto);
+        String como = cuerpo.optString("status");
+        if (!nueva && (r.estado == 401 || como.equals("401") || como.equals("100"))) {
+            entrar(); // La sesión guardada ha caducado.
+            r = enviar("POST", "/socketCommunication", "{\"system\":" + sistema + "}", espera);
+            cuerpo = json(r.texto);
+        }
         if (r.estado != 200 || !cuerpo.optString("status").equals("0")) {
             throw new Fallo("El Netgear no ha aceptado la orden (HTTP " + r.estado + ", estado "
                     + cuerpo.optString("status", "?") + ").");

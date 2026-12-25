@@ -139,7 +139,13 @@ final class Datos {
     }
 
     Netgear netgear() throws Netgear.Fallo {
-        return new Netgear(host(), clave(), huella(), wifi());
+        Netgear n = new Netgear(host(), clave(), huella(), wifi());
+        n.sesion(p.getString("sesion", ""));
+        return n;
+    }
+
+    void sesion(String s) {
+        p.edit().putString("sesion", s).apply();
     }
 
     /** Red wifi del móvil, aunque también tenga datos encendidos. */
